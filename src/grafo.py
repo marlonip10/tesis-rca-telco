@@ -37,7 +37,7 @@ def cargar_reglas_red(ruta_xlsx):
     global ENGANCHE_EXCEPCIONES, ENLACES_OPTICOS
     ruta = os.path.join(os.path.dirname(os.path.abspath(ruta_xlsx)), "reglas_red.json")
     if os.path.exists(ruta):
-        with open(ruta, encoding="utf-8") as f:
+        with open(ruta, encoding="utf-8-sig") as f:          # tolera el BOM que agrega el Bloc de notas
             r = json.load(f)
         ENGANCHE_EXCEPCIONES = dict(r.get("enganche_excepciones", {}))
         ENLACES_OPTICOS = [tuple(x) for x in r.get("enlaces_opticos", [])]
@@ -378,6 +378,211 @@ def ruta_al_nucleo(G, codigo_sitio, H=None, evitar_externos=True):
         if mejor is None or len(p) < len(mejor):
             mejor = p
     return mejor
+
+
+# ===================================================================================== árbol de dependencia (v0.3)
+def _grupos_topologia(G, Hr):
+    """Grupos de la topología tal como vienen en red.xlsx: cada Anillo_Logico de topologia_tx y cada CLUSTER de
+    topologia_ax es un grafo de sitios. En transporte los extremos se toman del CÓDIGO del tramo (los dos códigos de
+    sitio de la fila de topologia_tx), así un nombre de equipo mal escrito no rompe el anillo; los sitios externos
+    (RDNFO) se conservan para saber si el grupo se cierra por la red dorsal.
+    Devuelve {nombre: {"red", "H", "tramos", "tramos_externos"}}."""
+    grupos = {}
+    for n, d in G.nodes(data=True):
+        if d.get("clase") != "Enlace" or d.get("medio") == "optico":
+            continue
+        if d.get("red") == "tx" and str(d.get("codigo", "")).startswith("TX:"):
+            ext = str(d["codigo"])[3:].split("|")
+            nombres = [f"tx:{a}" for a in d.get("anillos") or []]
+        elif d.get("red") == "ax" and d.get("cluster"):
+            ext = sorted({_sitio_de(G, m) for m in G.neighbors(n) if G.edges[n, m]["rel"] == "extremoDe"} - {None})
+            nombres = [f"ax:{d.get('cluster')}"]
+        else:
+            continue
+        if len(ext) < 2 or ext[0] == ext[1]:
+            continue
+        for g in nombres:
+            info = grupos.setdefault(g, {"red": d.get("red"), "H": nx.Graph(), "tramos": 0, "tramos_externos": 0})
+            info["H"].add_edge(ext[0], ext[1])
+            info["tramos"] += 1
+            info["tramos_externos"] += int(not all(e in Hr for e in ext))
+    return grupos
+
+
+def arbol_dependencia(G, H=None):
+    """Árbol (DAG) de dependencia de cada sitio hacia el NOC Transporte, derivado de la topología de red.xlsx.
+
+    Reglas (validadas con el NOC):
+      - Acceso: Terminal → Intermedio → Distrital por los enlaces de su CLUSTER; el Distrital engancha al sitio de
+        transporte de su mismo sitio físico (reglas de construir_grafo); el NOC Acceso cuelga del NOC Transporte.
+      - Transporte, BUS: cada sitio depende de su vecino del bus más cercano al NOC.
+      - Transporte, ANILLO: un sitio del anillo NO depende de su vecino (una sola falla no lo aísla): depende de las
+        SALIDAS del anillo = los sitios del grupo que lo conectan hacia arriba (vecino fuera del grupo más cercano al NOC).
+        Un Anillo_Logico es anillo si tiene un ciclo, o si se cierra por el nivel superior (2+ salidas) o por la RDNFO
+        (respaldo); si tiene una sola salida y no se cierra, es BUS.
+      - La ruta principal va por la red propia (sin RDNFO). Un sitio sin grupo que lo defina usa el camino más corto.
+    Todos los padres están estrictamente más cerca del NOC, así que no hay ciclos.
+
+    Devuelve un DataFrame indexado por sitio con: red, tipo_nodo, nivel (saltos al NOC Transporte), padres (lista),
+    padre (principal), estructura (anillo | bus | acceso | noc | sin_ruta), grupo, es_salida, salidas_grupo,
+    respaldo_externo, con_equipos, ruta (lista de sitios hasta el NOC por el padre principal), alcanza_noc.
+    La tabla de grupos queda en A.attrs['grupos'] y los anillos en A.attrs['aristas_anillo'].
+    """
+    H = H if H is not None else grafo_sitios(G)
+    Hr = _sin_externos(H)
+    nucleo = _nucleo(Hr)
+    nivel = nx.multi_source_dijkstra_path_length(Hr, nucleo) if nucleo else {}
+    grupos = _grupos_topologia(G, Hr)
+    con_eq = {d["codigo"]: any(G.edges[n, m]["rel"] == "contiene" for m in G.neighbors(n))
+              for n, d in G.nodes(data=True) if d.get("clase") == "Sitio"}
+
+    info_grupo, miembro_de, aristas_anillo = {}, {}, []
+    for g, info in grupos.items():
+        red, Hg = info["red"], info["H"]
+        propios = [s for s in Hg if s in nivel]
+        if not propios:
+            continue
+        ciclo = {s for c in nx.cycle_basis(Hg) for s in c}
+        dmin = min(nivel[s] for s in propios)
+        # puertas = sitios del grupo que lo conectan hacia ARRIBA (vecino fuera del grupo más cercano al NOC, o el NOC);
+        # puertas_rdnfo = sitios del grupo con salida a la red dorsal externa (respaldo)
+        puertas = {s for s in propios if nivel[s] == dmin}
+        puertas_rdnfo = set()
+        for s in propios:
+            for u in H.neighbors(s):
+                if u in Hg and u in Hr:
+                    continue
+                if u not in Hr:                                   # sitio externo (RDNFO)
+                    puertas_rdnfo.add(s)
+                elif H.edges[s, u].get("red") != "ax-tx" and nivel.get(u, 1e9) < nivel[s]:
+                    puertas.add(s)
+        if red == "tx":
+            es_anillo = bool(ciclo) or len(puertas | puertas_rdnfo) >= 2
+            motivo = ("ciclo en la topología" if ciclo else "cierra por el nivel superior" if len(puertas) >= 2
+                      else "cierra por la RDNFO" if es_anillo else "bus")
+            estructura = "anillo" if es_anillo else "bus"
+        else:
+            es_anillo, motivo, estructura = bool(ciclo), ("ciclo en el cluster" if ciclo else "árbol"), \
+                ("anillo" if ciclo else "acceso")
+        salidas = sorted(puertas, key=lambda x: (nivel[x], x))
+        info_grupo[g] = {"grupo": g, "red": red, "estructura": estructura, "motivo": motivo, "sitios": len(propios),
+                         "tramos": info["tramos"], "tramos_rdnfo": info["tramos_externos"], "salidas": salidas,
+                         "n_salidas": len(salidas), "n_salidas_rdnfo": len(puertas_rdnfo),
+                         "respaldo_externo": bool(puertas_rdnfo)}
+        if es_anillo:
+            aristas_anillo += [(u, v, g) for u, v in Hg.edges() if u in nivel and v in nivel]
+        for s in propios:
+            if s in puertas:
+                continue
+            if es_anillo:                       # depende de las salidas del anillo, no de su vecino
+                padres = [p for p in salidas if nivel[p] < nivel[s]]
+            else:                               # bus / árbol de acceso: su vecino más cercano al NOC
+                padres = sorted(v for v in Hg.neighbors(s) if v in nivel and nivel[v] < nivel[s])
+            if padres:
+                miembro_de.setdefault(s, []).append((dmin, g, padres, estructura))
+
+    filas = {}
+    for s, d in H.nodes(data=True):
+        if d.get("subclase") == "SitioExterno":
+            continue
+        if s not in nivel:
+            filas[s] = dict(padres=[], estructura="sin_ruta", grupo=None)
+        elif s in nucleo:
+            filas[s] = dict(padres=[], estructura="noc", grupo=None)
+        elif s in miembro_de:
+            opciones = sorted(miembro_de[s])                 # el grupo cuya salida está más cerca del NOC
+            dmin = opciones[0][0]
+            elegidas = [o for o in opciones if o[0] == dmin]
+            padres = sorted({p for o in elegidas for p in o[2]}, key=lambda p: (nivel[p], p))
+            filas[s] = dict(padres=padres, estructura=elegidas[0][3], grupo=elegidas[0][1])
+        else:                                                 # salida de su(s) grupo(s), distrital, NOC Acceso…
+            padres = sorted((v for v in Hr.neighbors(s) if nivel.get(v, 1e9) == nivel[s] - 1), key=lambda p: (nivel[p], p))
+            grupo_sal = next((g for g, i in info_grupo.items() if s in i["salidas"]), None)
+            estructura = ("noc" if "NOC" in str(d.get("tipo_nodo", "")) else
+                          info_grupo[grupo_sal]["estructura"] if grupo_sal else
+                          ("acceso" if d.get("red") == "ax" else "bus"))
+            filas[s] = dict(padres=padres, estructura=estructura, grupo=grupo_sal)
+        f = filas[s]
+        f.update(red=d.get("red"), tipo_nodo=d.get("tipo_nodo"), nivel=nivel.get(s), con_equipos=con_eq.get(s, False),
+                 padre=f["padres"][0] if f["padres"] else None,
+                 es_salida=any(s in i["salidas"] for i in info_grupo.values()),
+                 salidas_grupo=info_grupo[f["grupo"]]["salidas"] if f.get("grupo") in info_grupo else [],
+                 respaldo_externo=bool(info_grupo.get(f.get("grupo"), {}).get("respaldo_externo", False)))
+    A = pd.DataFrame.from_dict(filas, orient="index")
+    A.index.name = "sitio"
+
+    def ruta(s):
+        r, x = [s], s
+        while filas.get(x, {}).get("padre"):
+            x = filas[x]["padre"]
+            r.append(x)
+        return r
+    A["ruta"] = [ruta(s) for s in A.index]
+    A["alcanza_noc"] = [bool(nucleo) and r[-1] in nucleo for r in A["ruta"]]
+    A.attrs["grupos"] = pd.DataFrame(list(info_grupo.values()))
+    A.attrs["aristas_anillo"] = aristas_anillo
+    return A
+
+
+def ancestros(A, s, _cache=None):
+    """Todos los sitios aguas arriba de `s` (por cualquiera de sus padres)."""
+    if _cache is not None and s in _cache:
+        return _cache[s]
+    out, pila = set(), list(A.at[s, "padres"]) if s in A.index else []
+    while pila:
+        p = pila.pop()
+        if p not in out:
+            out.add(p)
+            pila.extend(A.at[p, "padres"] if p in A.index else [])
+    if _cache is not None:
+        _cache[s] = out
+    return out
+
+
+def dependientes(A, s):
+    """Sitios aguas abajo de `s` (los que tienen a `s` entre sus ancestros)."""
+    cache = {}
+    return sorted(x for x in A.index if s in ancestros(A, x, cache))
+
+
+def resumen_arbol(A, G=None):
+    """Validación del árbol SOLO con conteos (sin nombres): apto para mostrar o pegar en el chat."""
+    gr = A.attrs.get("grupos", pd.DataFrame())
+    dist = A[(A["red"] == "ax") & (A["tipo_nodo"] == "DISTRITAL")]
+    dist_sin_tx = sum(1 for s in dist.index
+                      if not any(A.at[p, "red"] == "tx" for p in A.at[s, "padres"] if p in A.index))
+    filas = [
+        ("sitios en el árbol", len(A)),
+        ("llegan al NOC Transporte", int(A["alcanza_noc"].sum())),
+        ("sin ruta al NOC (red propia)", int((A["estructura"] == "sin_ruta").sum())),
+        ("anillos de transporte", int(((gr.get("red") == "tx") & (gr.get("estructura") == "anillo")).sum()) if len(gr) else 0),
+        ("buses de transporte", int(((gr.get("red") == "tx") & (gr.get("estructura") == "bus")).sum()) if len(gr) else 0),
+        ("grupos tx con respaldo por RDNFO", int(((gr.get("red") == "tx") & gr.get("respaldo_externo", False)).sum()) if len(gr) else 0),
+        ("clusters de acceso", int((gr.get("red") == "ax").sum()) if len(gr) else 0),
+        ("clusters de acceso con anillo", int(((gr.get("red") == "ax") & (gr.get("estructura") == "anillo")).sum()) if len(gr) else 0),
+        ("sitios con 2+ padres (salidas dobles de anillo)", int((A["padres"].map(len) >= 2).sum())),
+        ("distritales sin enganche a transporte", dist_sin_tx),
+        ("sitios sin equipos gestionados", int((~A["con_equipos"]).sum())),
+        ("nivel máximo (saltos al NOC)", int(A["nivel"].max()) if A["nivel"].notna().any() else None),
+    ]
+    if G is not None:
+        H = grafo_sitios(G)
+        filas.append(("sitios de 'nodos' sin enlaces en la topología", int(sum(1 for s in A.index if H.degree(s) == 0))))
+    tabla = pd.DataFrame(filas, columns=["comprobación", "valor"])
+    por_tipo = (A.groupby(["red", "tipo_nodo"]).agg(sitios=("nivel", "size"), nivel_medio=("nivel", "mean"),
+                                                      dependen_de_anillo=("estructura", lambda x: int((x == "anillo").sum())))
+                .round(1).reset_index())
+    return tabla, por_tipo
+
+
+def grupos_transporte(A):
+    """Anillos y buses de transporte, SIN nombres (tx-1, tx-2…): para validar contra lo que conoce el NOC."""
+    gr = A.attrs.get("grupos", pd.DataFrame())
+    if not len(gr):
+        return pd.DataFrame()
+    t = gr[gr["red"] == "tx"].sort_values(["estructura", "sitios"], ascending=[True, False]).reset_index(drop=True)
+    t.insert(0, "grupo_tx", [f"tx-{k + 1}" for k in range(len(t))])
+    return t[["grupo_tx", "estructura", "motivo", "sitios", "tramos", "tramos_rdnfo", "n_salidas", "n_salidas_rdnfo"]]
 
 
 def ubicar_alarmas(df, G, col="NOMBRE DE EQUIPO EN RED"):

@@ -17,6 +17,7 @@ data/processed/*
 *.json
 !docs/**/*.json
 !config/*.ejemplo.json
+!config/protocolo_congelado.json
 !results/motor_v1/resumen_motor_v1.json
 
 # --- Salidas generadas con datos del operador (se regeneran con los notebooks) ---
@@ -26,6 +27,14 @@ docs/figuras/grafo_*.png
 results/baseline/*.csv
 results/**/ultima_corrida.json
 results/experimentos.jsonl
+
+# --- v0.3: piloto de etiquetado y tablas privadas (seudónimos ↔ nombres reales) ---
+**/PRIVADO*
+reports/piloto/
+reports/**/*.txt
+reports/*.txt
+notebooks/data/
+*.ejecutado.ipynb
 
 # --- MLOps: base local de MLflow y modelos entrenados (llevan la topología) ---
 mlruns/

@@ -1,4 +1,4 @@
-# Tesis MIA — Diagnóstico de causalidad de fallas en una red telco usando grafos
+# Tesis MIA — Identificación de alarmas primarias en una red de telecomunicaciones mediante grafos heterogéneos e inferencia
 
 Repositorio de trabajo de la tesis. Metodología **CRISP-DM**, organizada por sprints
 (ver tablero de Trello). Arquitectura híbrida/neuro-simbólica:
@@ -15,21 +15,24 @@ tesis-rca-telco/
 ├── requirements.txt     ✓ librerías de Python
 ├── .gitignore           ✓ reglas de lo que NO se sube
 ├── config/
-│   └── reglas_red.ejemplo.json   ✓ plantilla con valores ficticios de reglas_red.json
+│   ├── reglas_red.ejemplo.json   ✓ plantilla con valores ficticios de reglas_red.json
+│   └── protocolo_congelado.json  ✓ se crea UNA vez al congelar el protocolo (fecha + huella del código; sin datos)
 ├── data/                X nada de esta carpeta se publica (solo los .gitkeep)
 │   ├── raw/             X ventanas DD_MM_AAAA_HH_MM_SS/*.json + red.xlsx + reglas_red.json
-│   ├── interim/         X intermedios + etiquetas oro devueltas por el NOC (oro_noc_completada.xlsx)
+│   ├── interim/         X intermedios + PRIVADO_correspondencias.xlsx (seudónimo ↔ nombre real) + mapa del piloto
 │   └── processed/       X salidas regenerables: dataset_consolidado.*, alarmas_sectoriales.csv, grafo_v1.*
 ├── notebooks/           ✓ sin salidas (nbstripout) · 01 ingesta · 02 EDA · 03 baseline · 04 grafo
-│                        #   05 etiquetado y validación · 06 features · 07 motor v1 + resultados por fold
+│                        #   05 etiquetado y validación (v0.2c) · 06 features · 07 motor v1 + resultados por fold
+│                        #   08 episodios, conectividad y piloto de etiquetado (v0.3)
 ├── src/                 ✓ ingesta.py · baseline.py · grafo.py · visual.py (grafos interactivos)
 │                        #   etiquetado.py (incidentes, plata/oro) · evaluacion.py (folds, métricas)
 │                        #   sintetico.py (avalanchas simuladas) · manuales.py (reglas desde PDF Huawei)
 │                        #   features.py · motor.py (Hawkes topológico) · tracking.py (MLflow)
+│                        #   v0.3: conectividad.py · episodios.py (grupo de dependencia, reserva) · piloto.py
 ├── docs/                ✓ entregables (Markdown) + ontología (.ttl) + catálogo y reglas de los manuales (.csv)
 │   ├── figuras/         X figuras con la topología (grafo_*.png)
 │   └── figuras_publicas/ ✓ figuras sin datos de la red (arquitectura, metodología, resultados simulados)
-├── reports/             X vistas interactivas (.html), planillas (.xlsx) y demos por sprint
+├── reports/             X vistas interactivas (.html), planillas (.xlsx), piloto/ (planillas de los expertos) y demos
 │   ├── sprint1/
 │   └── sprint2/
 ├── results/
@@ -50,12 +53,27 @@ tesis-rca-telco/
 - Lo que está en `data/processed/` se regenera corriendo los notebooks 01 y 04 (o `python src/ingesta.py` y
   `python src/grafo.py`).
 
+## Versión v0.3 (diciembre 2026)
+
+Cambios (detalle en [`docs/07_episodios_v03.md`](docs/07_episodios_v03.md)):
+
+- **Episodio por grupo de dependencia** (reemplaza al incidente de ≤ 4 saltos): árbol de dependencia desde la topología de
+  `red.xlsx` (anillos → salida del anillo; buses → vecino; acceso → distrital → transporte), cabecera = sitio afectado más alto,
+  encadenamiento de capturas (≤ 4), alarmas persistentes de la cabecera (≤ 1 h) y crónicas, mínimo 2 novedades, «tras hueco».
+- **Conectividad**: eventos de pérdida/recuperación desde `Communication Status`; desconexiones crónicas aparte.
+- **Reserva de prueba** desde 2026-11-19 14:30:02, bloqueada en el código hasta congelar el protocolo.
+- **Piloto de etiquetado** (19 paquetes, dos expertos, seudónimos) y adjudicación; métrica por **conjunto primario**.
+- El consolidado se **reconstruye solo** cuando se agregan capturas (`cargar_dataset`); las capturas incompletas no inflan
+  las alarmas «nuevas».
+- Simulación con fallas que aíslan sitios (`p_aislante`); con `p_aislante=0` da los mismos números de la v0.2c.
+- `reglas_red.json` se lee aunque tenga BOM (Bloc de notas).
+
 ## Puesta en marcha
 
 ```bash
 python -m venv .venv            # en Windows: C:\Entornos_PY\venv_tesis_rca
 pip install -r requirements.txt
-# copiar las ventanas, red.xlsx y reglas_red.json en data/raw/ y correr los notebooks en orden: 01 → 02 → 03 → 04 → 05 → 06 → 07
+# copiar las ventanas, red.xlsx y reglas_red.json en data/raw/ y correr los notebooks en orden: 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08
 # ver los experimentos registrados:  mlflow ui --backend-store-uri sqlite:///mlruns/mlflow.db
 ```
 
@@ -82,6 +100,7 @@ pip install -r requirements.txt
 | Motor de inferencia v1 | `docs/06_motor_v1.md` + `src/motor.py` + `notebooks/07_motor_v1.ipynb` |
 | Resultados por fold (preliminares) | `notebooks/07_motor_v1.ipynb` §6–7 + `results/motor_v1/` (simulación; oro/plata cuando estén) |
 | Demo + breve informe | *pendiente* → `reports/sprint2/` |
+| v0.3 · Episodios, conectividad y piloto (Anexo E) | `docs/07_episodios_v03.md` + `src/conectividad.py` + `src/episodios.py` + `src/piloto.py` + `notebooks/08_episodios_piloto.ipynb` + `reports/piloto/` (X) |
 
 ### Sprint 3 (adelantado)
 
