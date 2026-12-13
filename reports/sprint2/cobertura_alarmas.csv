@@ -1,39 +1,58 @@
 alarmName,alarmas,pct,pct_acumulado,en_manual,con_regla,roles
-BGP Status Changed,143,0.2052,0.2052,False,False,router_transporte
-Link Down,127,0.1822,0.3874,False,False,router_transporte
-The Device is offline,80,0.1148,0.5022,False,False,router_transporte
-Physical Port Down,61,0.0875,0.5897,False,False,router_transporte
-ETH_LOS,36,0.0516,0.6413,True,False,router_transporte
-Interface IPv6 status changed,32,0.0459,0.6872,False,False,router_transporte
-IS-IS Adjacency Changed,31,0.0445,0.7317,False,False,router_transporte
-The alarm of copper negotiation rate fall down,23,0.033,0.7647,False,False,router_transporte
-MPLS LDP Session Down,16,0.023,0.7877,False,False,router_transporte
-Bgp Peer Backward Transition,15,0.0215,0.8092,False,False,router_transporte
-Eth Half Duplex,15,0.0215,0.8307,False,False,router_transporte
-Eth-Trunk Member Down,10,0.0143,0.845,False,False,router_transporte
-Alarm of failed LAG negotiation,10,0.0143,0.8593,False,False,router_transporte
-Alarm that all LAG bandwidth is lost,10,0.0143,0.8736,False,False,router_transporte
-Lacp State Down,10,0.0143,0.8879,False,False,router_transporte
-Security Risk Alarm,10,0.0143,0.9022,False,False,router_transporte
-BFD session down,7,0.01,0.9122,False,False,router_transporte
-NE Software Management - Automatic Backup operation failed,6,0.0086,0.9208,False,False,microondas
-Board Voltage Below Major Lower Threshold,6,0.0086,0.9294,False,False,router_transporte
-MUT_LOS,6,0.0086,0.938,False,False,optico_transporte
-L3VPN VRF Down,4,0.0057,0.9437,False,False,router_transporte
-IPv6 Status on All Interfaces Bound to a VPN Instance Being Down,4,0.0057,0.9494,False,False,router_transporte
-LAN_LOC,3,0.0043,0.9537,False,False,optico_transporte
-Local Fault Alarm,3,0.0043,0.958,False,False,router_transporte
-R_LOS,3,0.0043,0.9623,True,False,optico_transporte
-REMOTE_FAULT,3,0.0043,0.9666,True,False,optico_transporte
-NE_NOT_LOGIN,3,0.0043,0.9709,False,False,optico_transporte
-NE_COMMU_BREAK,3,0.0043,0.9752,False,False,optico_transporte
-GNE_CONNECT_FAIL,3,0.0043,0.9795,False,False,optico_transporte
-Remote Fault Alarm,3,0.0043,0.9838,False,False,router_transporte
-Board Voltage Below Critical Lower Threshold,2,0.0029,0.9867,False,False,router_transporte
-CF Card Usage Over the Pre-set Threshold,2,0.0029,0.9896,False,False,router_transporte
-NTPsynchronizationfailure,2,0.0029,0.9925,False,False,router_transporte
-Card Power Off,1,0.0014,0.9939,False,False,router_transporte
-Package Verification Failure,1,0.0014,0.9953,False,False,router_transporte
-Interface changed to suppressed,1,0.0014,0.9967,False,False,router_transporte
-IN_PWR_LOW,1,0.0014,0.9981,True,False,optico_transporte
-Vty Exceed,1,0.0014,0.9995,False,False,router_transporte
+NE_NOT_LOGIN,214,0.1282,0.1282,False,False,"microondas, optico_transporte"
+NE_COMMU_BREAK,214,0.1282,0.2564,False,False,"microondas, optico_transporte"
+GNE_CONNECT_FAIL,213,0.1276,0.384,False,False,"microondas, optico_transporte"
+BGP Status Changed,183,0.1096,0.4936,False,False,router_transporte
+Link Down,179,0.1072,0.6008,False,False,router_transporte
+The Device is offline,97,0.0581,0.6589,False,False,router_transporte
+Physical Port Down,95,0.0569,0.7158,False,False,router_transporte
+ETH_LOS,49,0.0294,0.7452,True,False,router_transporte
+Interface IPv6 status changed,44,0.0264,0.7716,False,False,router_transporte
+IS-IS Adjacency Changed,41,0.0246,0.7962,False,False,router_transporte
+MW_LOF,31,0.0186,0.8148,True,False,microondas
+RADIO_RSL_LOW,25,0.015,0.8298,True,False,microondas
+The alarm of copper negotiation rate fall down,22,0.0132,0.843,False,False,router_transporte
+Bgp Peer Backward Transition,21,0.0126,0.8556,False,False,router_transporte
+MPLS LDP Session Down,18,0.0108,0.8664,False,False,router_transporte
+RADIO_RSL_BEYONDTH,18,0.0108,0.8772,True,False,microondas
+NE Software Management - Automatic Backup operation failed,16,0.0096,0.8868,False,False,microondas
+Eth Half Duplex,15,0.009,0.8958,False,False,router_transporte
+RADIO_FADING_MARGIN_INSUFF,14,0.0084,0.9042,True,False,microondas
+Eth-Trunk Member Down,12,0.0072,0.9114,False,False,router_transporte
+Alarm that all LAG bandwidth is lost,12,0.0072,0.9186,False,False,router_transporte
+Security Risk Alarm,12,0.0072,0.9258,False,False,router_transporte
+Alarm of failed LAG negotiation,11,0.0066,0.9324,False,False,router_transporte
+Lacp State Down,11,0.0066,0.939,False,False,router_transporte
+Board Voltage Below Major Lower Threshold,8,0.0048,0.9438,False,False,router_transporte
+BFD session down,8,0.0048,0.9486,False,False,router_transporte
+LTI,7,0.0042,0.9528,True,False,microondas
+L3VPN VRF Down,6,0.0036,0.9564,False,False,router_transporte
+IPv6 Status on All Interfaces Bound to a VPN Instance Being Down,6,0.0036,0.96,False,False,router_transporte
+MUT_LOS,6,0.0036,0.9636,False,False,optico_transporte
+DCN_CHANNEL_BITERROR,6,0.0036,0.9672,True,False,microondas
+PLA_MEMBER_DOWN_EXT,5,0.003,0.9702,True,False,microondas
+CLK_LOCK_FAIL,4,0.0024,0.9726,True,False,microondas
+SYN_BAD,4,0.0024,0.975,True,False,microondas
+Local Fault Alarm,3,0.0018,0.9768,False,False,router_transporte
+R_LOS,3,0.0018,0.9786,True,False,optico_transporte
+REMOTE_FAULT,3,0.0018,0.9804,True,False,optico_transporte
+Remote Fault Alarm,3,0.0018,0.9822,False,False,router_transporte
+MW_BER_SD,3,0.0018,0.984,True,False,microondas
+PLA_DOWN,3,0.0018,0.9858,True,False,microondas
+Board Voltage Below Critical Lower Threshold,2,0.0012,0.987,False,False,router_transporte
+NTPsynchronizationfailure,2,0.0012,0.9882,False,False,router_transporte
+CF Card Usage Over the Pre-set Threshold,2,0.0012,0.9894,False,False,router_transporte
+MW_RDI,2,0.0012,0.9906,True,False,microondas
+RADIO_MUTE,2,0.0012,0.9918,True,False,microondas
+LAN_LOC,2,0.0012,0.993,False,False,optico_transporte
+CLK_NO_TRACE_MODE,2,0.0012,0.9942,True,False,microondas
+Interface changed to suppressed,1,0.0006,0.9948,False,False,router_transporte
+Card Power Off,1,0.0006,0.9954,False,False,router_transporte
+Package Verification Failure,1,0.0006,0.996,False,False,router_transporte
+Vty Exceed,1,0.0006,0.9966,False,False,router_transporte
+IN_PWR_LOW,1,0.0006,0.9972,True,False,optico_transporte
+IF_INPWR_ABN,1,0.0006,0.9978,True,False,microondas
+PORT_MODULE_OFFLINE,1,0.0006,0.9984,True,False,microondas
+Overlow Input Power of Optical Module,1,0.0006,0.999,False,False,router_transporte
+MAC_EXT_EXC,1,0.0006,0.9996,True,False,microondas
+SYNC_C_LOS,1,0.0006,1.0002,True,False,microondas

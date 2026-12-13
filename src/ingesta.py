@@ -20,7 +20,8 @@ ESTADO_COL = "Communication Status"
 COLS_RED = ["CODIGO DE NODO", "NOMBRE DE NODO", "TIPO DE NODO", "CODIGO_Enlace",
             "EQUIPO", "TIPO", "NOMBRE DE EQUIPO EN RED", "IP_Equipo"]
 COLS_RED_OPC = ["Red"]          # opcional: agregada en la versión de red.xlsx con topología
-PATRON_VENTANA = re.compile(r"^\d{2}_\d{2}_\d{4}_\d{2}_\d{2}_\d{2}$")
+# DD_MM_AAAA_HH_MM_SS; el scraper escribe la hora sin cero delante antes de las 10:00 (p. ej. 03_10_2026_9_49_54)
+PATRON_VENTANA = re.compile(r"^\d{1,2}_\d{1,2}_\d{4}_\d{1,2}_\d{1,2}_\d{1,2}$")
 PATRON_IP = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 MAPA_SEV = {1: "Crítica", 2: "Mayor", 3: "Menor", 4: "Advertencia"}
 
@@ -199,6 +200,156 @@ def construir_dataset(base_dir, hoja_red="nodos", tipar=True, solo_inventario=Tr
     return (df, df_sect) if devolver_sectoriales else df
 
 
+# ===================================================================================== v0.3: capturas y caché
+ARCHIVOS_ESTADO = ["Tx_Pasco.json", "routers_ATN910_pasco.json", "RTN_pasco.json"]
+ARCHIVOS_ALARMAS = ["alarmas_tx_pasco.json", "alarmas_ax_pasco.json", "alarmas_RTN_pasco.json"]
+
+
+def _json_valido(path):
+    if not os.path.exists(path):
+        return False
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            json.load(f)
+        return True
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return False
+
+
+def listar_capturas(base_dir):
+    """Carpetas de captura ordenadas por fecha y las que no tienen el formato DD_MM_AAAA_HH_MM_SS."""
+    dirs = [d for d in os.listdir(base_dir) if os.path.isdir(os.path.join(base_dir, d))]
+    ok = sorted((d for d in dirs if PATRON_VENTANA.match(d)), key=parse_ventana_ts)
+    return ok, sorted(d for d in dirs if not PATRON_VENTANA.match(d))
+
+
+def completitud_capturas(base_dir):
+    """Una fila por captura: si están los 6 JSON y son legibles (completa) y cuáles faltan."""
+    capturas, _ = listar_capturas(base_dir)
+    filas = []
+    for c in capturas:
+        falt = [a for a in ARCHIVOS_ESTADO + ARCHIVOS_ALARMAS if not _json_valido(os.path.join(base_dir, c, a))]
+        filas.append({"ventana_id": c, "ventana_ts": parse_ventana_ts(c), "completa": not falt,
+                      "faltantes": ", ".join(falt)})
+    return pd.DataFrame(filas, columns=["ventana_id", "ventana_ts", "completa", "faltantes"])
+
+
+def diagnostico_capturas(base_dir):
+    """Resumen sin datos sensibles: capturas por día (primera/última hora, incompletas) y carpetas fuera de formato."""
+    comp = completitud_capturas(base_dir)
+    _, otras = listar_capturas(base_dir)
+    comp["dia"] = comp["ventana_ts"].dt.date
+    comp["hora"] = comp["ventana_ts"].dt.strftime("%H:%M")
+    por_dia = (comp.groupby("dia").agg(capturas=("ventana_id", "size"), incompletas=("completa", lambda s: int((~s).sum())),
+                                       primera=("hora", "min"), ultima=("hora", "max")).reset_index())
+    por_dia["dia_semana"] = pd.to_datetime(por_dia["dia"]).dt.day_name()
+    return por_dia, otras
+
+
+def huella_capturas(base_dir):
+    """Huella de las capturas presentes + red.xlsx: si cambia, el consolidado se reconstruye."""
+    import hashlib
+    capturas, _ = listar_capturas(base_dir)
+    h = hashlib.sha1("|".join(capturas).encode())
+    red = os.path.join(base_dir, "red.xlsx")
+    if os.path.exists(red):
+        st = os.stat(red)
+        h.update(f"{st.st_size}:{int(st.st_mtime)}".encode())
+    return h.hexdigest()[:16]
+
+
+# ------------------------------------------------------------------ reserva de prueba (opción B, acordada)
+# Corte = punto medio de las capturas nuevas (calculado SOLO con los nombres de carpeta). Lo anterior es desarrollo;
+# desde el corte es la reserva de prueba, bloqueada hasta congelar el protocolo (config/protocolo_congelado.json).
+CORTE_RESERVA = pd.Timestamp("2026-11-19 14:30:02")
+ARCHIVO_CONGELADO = os.path.join("config", "protocolo_congelado.json")
+RAIZ_REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # carpeta del repositorio (no la del cuaderno)
+
+
+def periodo_de(ventana_ts):
+    """'desarrollo' o 'reserva' para cada hora de captura (serie o escalar, hora local del nombre de carpeta)."""
+    t = pd.to_datetime(ventana_ts)
+    if isinstance(t, pd.Series):
+        return t.ge(CORTE_RESERVA).map({True: "reserva", False: "desarrollo"})
+    return "reserva" if t >= CORTE_RESERVA else "desarrollo"
+
+
+def reserva_habilitada(raiz=None):
+    return os.path.exists(os.path.join(raiz or RAIZ_REPO, ARCHIVO_CONGELADO))
+
+
+def filtrar_reserva(df, incluir_reserva=False, raiz=None, col="ventana_ts", verbose=True):
+    """Quita las filas de la reserva de prueba. Con incluir_reserva=True solo se permite si el protocolo está
+    congelado (existe config/protocolo_congelado.json); si no, PermissionError."""
+    if df is None or not len(df) or col not in df.columns:
+        return df
+    es_res = pd.to_datetime(df[col]) >= CORTE_RESERVA
+    if incluir_reserva:
+        if not reserva_habilitada(raiz):
+            raise PermissionError("La reserva de prueba (capturas desde el 2026-11-19 14:30:02) está bloqueada hasta "
+                                  "congelar el protocolo con src.episodios.congelar_protocolo().")
+        return df
+    if verbose and es_res.any():
+        print(f"Reserva de prueba bloqueada: se omiten {df.loc[es_res, 'ventana_id'].nunique() if 'ventana_id' in df else int(es_res.sum())} "
+              f"capturas desde {CORTE_RESERVA} (solo se usan las de desarrollo).")
+    return df[~es_res].copy()
+
+
+def cargar_dataset(base_dir, proc_dir, forzar=False, incluir_reserva=False, raiz=None, **kw):
+    """Lee el consolidado de `proc_dir` si corresponde a las capturas actuales; si se agregaron capturas o cambió
+    red.xlsx, lo reconstruye y guarda (dataset_consolidado.parquet + .huella.json).
+    Devuelve SOLO el período de desarrollo salvo que el protocolo esté congelado e incluir_reserva=True."""
+    df = _cargar_consolidado(base_dir, proc_dir, forzar=forzar, **kw)
+    return filtrar_reserva(df, incluir_reserva=incluir_reserva, raiz=raiz)
+
+
+def guardar_consolidado(df, base_dir, proc_dir):
+    """Guarda el consolidado COMPLETO (desarrollo + reserva) con su huella, para que cargar_dataset lo reutilice.
+    El archivo completo solo se lee a través de cargar_dataset, que filtra la reserva."""
+    os.makedirs(proc_dir, exist_ok=True)
+    df.to_parquet(os.path.join(proc_dir, "dataset_consolidado.parquet"), index=False)
+    with open(os.path.join(proc_dir, "dataset_consolidado.huella.json"), "w", encoding="utf-8") as f:
+        json.dump({"huella": huella_capturas(base_dir), "capturas": int(df["ventana_id"].nunique()),
+                   "filas": int(len(df)), "generado": datetime.now().isoformat(timespec="seconds")}, f, indent=1)
+
+
+def _cargar_consolidado(base_dir, proc_dir, forzar=False, **kw):
+    os.makedirs(proc_dir, exist_ok=True)
+    pq = os.path.join(proc_dir, "dataset_consolidado.parquet")
+    meta = os.path.join(proc_dir, "dataset_consolidado.huella.json")
+    huella = huella_capturas(base_dir)
+    if not forzar and os.path.exists(pq) and os.path.exists(meta):
+        with open(meta, encoding="utf-8") as f:
+            if json.load(f).get("huella") == huella:
+                return pd.read_parquet(pq)
+        print("Hay capturas nuevas o cambió red.xlsx: se reconstruye el consolidado…")
+    df = construir_dataset(base_dir, **kw)
+    guardar_consolidado(df, base_dir, proc_dir)
+    return df
+
+
+def verificar_csn(df):
+    """¿`csn` identifica la instancia de alarma? Conteos agregados por segmento de red (sin nombres)."""
+    if "csn" not in df.columns:
+        return pd.DataFrame()
+    filas = []
+    for seg, g in df.groupby("segmento_red"):
+        x = g.dropna(subset=["csn"])
+        por = x.groupby("csn").agg(tipos=("alarmName", "nunique"), inicios=("firstOccurUtc", "nunique"),
+                                   capturas=("ventana_id", "nunique"))
+        filas.append({"segmento_red": seg, "filas": len(g), "csn_nulos": round(1 - len(x) / max(len(g), 1), 4),
+                      "repetidos_en_una_captura": round(float(x.duplicated(["ventana_id", "csn"]).mean()), 4) if len(x) else None,
+                      "csn_con_mas_de_un_tipo": round(float((por["tipos"] > 1).mean()), 4) if len(por) else None,
+                      "csn_con_mas_de_un_inicio": round(float((por["inicios"] > 1).mean()), 4) if len(por) else None,
+                      "csn_en_varias_capturas": round(float((por["capturas"] > 1).mean()), 4) if len(por) else None})
+    t = pd.DataFrame(filas)
+    if len(t):    # fiable = no se repite en una captura, no cambia de tipo ni de hora de inicio (< 1 %)
+        t["fiable"] = ((t["repetidos_en_una_captura"].fillna(1) < 0.001) & (t["csn_con_mas_de_un_tipo"].fillna(1) < 0.001)
+                       & (t["csn_con_mas_de_un_inicio"].fillna(1) < 0.01))
+    t.attrs["csn_fiable"] = bool(len(t) and t["fiable"].all())
+    return t
+
+
 def indicador_sectoriales(df_sect):
     """Indicador de salud de clientes: por ventana, cuántos sectoriales (RTN510_AP) tienen alarmas,
     cuántas alarmas suman y en cuántos nodos están."""
@@ -272,6 +423,8 @@ if __name__ == "__main__":
     base = sys.argv[1] if len(sys.argv) > 1 else "data/raw"
     log.info("Procesando ventanas en %s (semilla=%d)", base, SEED)
     df, df_sect = construir_dataset(base, devolver_sectoriales=True)
+    guardar_consolidado(df, base, "data/processed")             # caché completa con huella (la lee cargar_dataset)
+    df, df_sect = filtrar_reserva(df), filtrar_reserva(df_sect, verbose=False)   # las salidas: solo desarrollo
     df = parsear_moi(df)
     df = marcar_particion_temporal(df, frac_train=0.8)
     log.info("Consolidado: %s | ventanas=%d", df.shape, df["ventana_id"].nunique())
@@ -279,10 +432,6 @@ if __name__ == "__main__":
     df.to_csv("data/processed/dataset_consolidado.csv", index=False, encoding="utf-8-sig")
     df.to_json("data/processed/dataset_consolidado.json", orient="records",
                force_ascii=False, date_format="iso", indent=2)
-    try:
-        df.to_parquet("data/processed/dataset_consolidado.parquet", index=False)
-    except Exception as e:
-        log.warning("Parquet omitido (instala pyarrow): %s", e)
     if len(df_sect):
         df_sect.to_csv("data/processed/alarmas_sectoriales.csv", index=False, encoding="utf-8-sig")
         indicador_sectoriales(df_sect).to_csv("data/processed/sectoriales_por_ventana.csv",

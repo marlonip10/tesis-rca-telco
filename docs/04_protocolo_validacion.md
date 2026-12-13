@@ -3,6 +3,10 @@
 > Entregable de la tarjeta *"Protocolo de validación"*. Fase CRISP-DM: **Evaluación** (diseño, antes de modelar).
 > Código: `src/etiquetado.py`, `src/evaluacion.py`, `src/sintetico.py` · Notebook: `notebooks/05_etiquetado_validacion.ipynb`.
 
+> **v0.3 (diciembre 2026).** La unidad de evaluación de la tesis pasa a ser el **episodio por grupo de dependencia**, con
+> conectividad, conjunto primario, reserva de prueba y piloto de etiquetado: ver [`07_episodios_v03.md`](07_episodios_v03.md).
+> Este documento se conserva como el protocolo de la v0.2c.
+
 El protocolo se fija **antes** de construir el motor, para que ningún resultado del Sprint 3–4 pueda ajustar las reglas
 de evaluación a posteriori.
 

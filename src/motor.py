@@ -21,6 +21,9 @@ Uso:
     m = HawkesTopologico(G).fit(df_inc_train)
     ranking = m.rankear(df_inc_test)              # incidente_id, equipo, alarma, rank, score, metodo, seg
     m.explicar(df_inc_test, "07_10_2026_11_00_00#1")
+
+v0.3: acepta episodios (src/episodios.py) con eventos de pérdida de conectividad (columna tolerancia_s = 900 s) y
+alarmas persistentes de la cabecera; al motor se le pasan solo las filas candidatas (episodios.candidatos).
 """
 import time
 from collections import defaultdict
@@ -91,6 +94,11 @@ class HawkesTopologico:
             nodos = g["_n"].tolist()
             nivel = g["_nivel"].to_numpy(float)
             n = len(ts)
+            # incertidumbre de la hora (v0.3): una pérdida de conectividad se ve en la captura, pero ocurrió en algún
+            # momento de los 900 s previos → intervalo [t − w, t]. Las alarmas tienen w = 0 (solo el jitter τ).
+            w = (pd.to_numeric(g["tolerancia_s"], errors="coerce").to_numpy(float) if "tolerancia_s" in g
+                 else np.full(n, np.nan))
+            w = np.where(np.isnan(w), 0.0, w)
             pares = []                                   # (i, j, Δ+τ, saltos)
             for j in range(n):
                 dj = self._dist(nodos[j])
@@ -101,14 +109,20 @@ class HawkesTopologico:
                     if h is None:
                         continue
                     conocido = nivel[i] == nivel[i] and nivel[j] == nivel[j]
+                    if w[i] == 0 and w[j] == 0:                       # alarma–alarma: exactamente como la v1
+                        adelanto = ts[i] - ts[j]
+                        dij = ts[j] - ts[i] + self.tau
+                    else:                                             # con un evento de conectividad: intervalo
+                        adelanto = (ts[i] - w[i]) - ts[j]
+                        dij = max(0.0, (ts[j] - w[j]) - ts[i]) + self.tau
                     if i < j:                                         # anterior en el orden
                         if self.direccional and conocido and nivel[i] > nivel[j] + self.holgura:
                             continue
-                    else:                                             # posterior: solo por jitter
+                    else:                                             # posterior: solo por jitter / incertidumbre
                         if not (self.direccional and conocido and nivel[i] < nivel[j] - self.holgura
-                                and ts[i] - ts[j] <= self.tau):
+                                and adelanto <= self.tau):
                             continue
-                    pares.append((i, j, ts[j] - ts[i] + self.tau, h))
+                    pares.append((i, j, dij, h))
             out.append({"incidente_id": iid, "t": ts, "tipo": tipos, "equipo": eqs,
                         "pares": np.array(pares, dtype=float).reshape(-1, 4)})
         return out
@@ -184,15 +198,18 @@ class HawkesTopologico:
         desc = D.sum(axis=1)
         return p0, desc, p0 * (1 + desc), P
 
-    def rankear(self, df_inc):
-        """Ranking de equipos por incidente (mismo formato que evaluacion.rankear)."""
+    def rankear(self, df_inc, nivel="equipo"):
+        """Ranking por incidente/episodio (mismo formato que evaluacion.rankear).
+        nivel="equipo": un renglón por equipo (su alarma de mayor score) — formato de la v1.
+        nivel="alarma": un renglón por (equipo, alarma) — para el acierto por CONJUNTO PRIMARIO (v0.3)."""
         salida = []
         for ev in self._eventos(df_inc):
             t0 = time.perf_counter()
             p0, desc, sc, _ = self._scores(ev)
             d = pd.DataFrame({"equipo": ev["equipo"], "alarma": ev["tipo"], "score": sc, "p_fondo": p0,
                               "explica": desc, "t": ev["t"]})
-            d = d.sort_values(["score", "t"], ascending=[False, True]).drop_duplicates("equipo")
+            d = d.sort_values(["score", "t"], ascending=[False, True]).drop_duplicates(
+                "equipo" if nivel == "equipo" else ["equipo", "alarma"])
             d["rank"] = np.arange(1, len(d) + 1)
             d["incidente_id"] = ev["incidente_id"]
             d["metodo"] = "hawkes_topologico"
