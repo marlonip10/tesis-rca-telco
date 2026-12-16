@@ -251,8 +251,10 @@ def evaluar_conjunto(ranking_alarma, verdad, ks=KS):
     conj = dict(zip(v["incidente_id"], v["conjunto"]))
     eqs = dict(zip(v["incidente_id"], v["equipos"]))
     r = r[r["incidente_id"].isin(conj)]
-    r["ok_alarma"] = [p in conj[i] for p, i in zip(r["_par"], r["incidente_id"])]
-    r["ok_equipo"] = [p[0] in eqs[i] for p, i in zip(r["_par"], r["incidente_id"])]
+    # bool explícito: si ningún episodio del ranking tiene verdad (p. ej. un fold sin episodios del piloto), la lista
+    # queda vacía y pandas la tomaría como selección de columnas
+    r["ok_alarma"] = pd.Series([p in conj[i] for p, i in zip(r["_par"], r["incidente_id"])], index=r.index, dtype=bool)
+    r["ok_equipo"] = pd.Series([p[0] in eqs[i] for p, i in zip(r["_par"], r["incidente_id"])], index=r.index, dtype=bool)
     pos_a = r[r["ok_alarma"]].groupby("incidente_id")["rank"].min()
     # posición del primer equipo primario contando equipos distintos (no alarmas)
     r_eq = r.sort_values("rank").drop_duplicates(["incidente_id", "equipo"])

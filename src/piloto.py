@@ -32,6 +32,13 @@ ROLES = ["primaria", "consecuencia", "independiente", "persistente ajena"]
 SI_NO = '"Sí,No"'
 SI_NO_NA = '"Sí,No,No aplica"'
 PATRON_IP = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
+PATRONES_TEXTO_LIBRE = [
+    (re.compile(r"(If Alias=).*?(?=\s+If Memo=|,|$)"), r"\1[descripción omitida]"),
+    (re.compile(r"(If Memo=)\S*"), r"\1[omitido]"),
+    (re.compile(r"\b(description)\s+\S+", re.I), r"\1 [omitida]"),
+    (re.compile(r"((?:L3VPN )?VRF Name|VPN Instance(?: Name)?)=\S+"), r"\1=[VRF]"),
+    (re.compile(r"(Resource Name=)[^,]*"), r"\1[omitido]"),
+]
 _RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))      # carpeta del repositorio
 RUTA_CORRESP = os.path.join(_RAIZ, "data", "interim", "PRIVADO_correspondencias.xlsx")   # data/ no se versiona
 RUTA_MAPA = os.path.join(_RAIZ, "data", "interim", "PRIVADO_piloto_eventos.parquet")
@@ -81,6 +88,9 @@ class Seudonimos:
         if txt is None or (isinstance(txt, float) and np.isnan(txt)):
             return ""
         s = PATRON_IP.sub("[IP]", str(txt))
+        # descripciones libres de puertos y servicios: suelen llevar nombres de sitios o clientes
+        for patron, repl in PATRONES_TEXTO_LIBRE:
+            s = patron.sub(repl, s)
         if not hasattr(self, "_re") or self._n_re != sum(map(len, self.t.values())):
             pares = sorted(((r, p) for h in self.t.values() for r, p in h.items() if len(r) >= 4),
                            key=lambda x: -len(x[0]))
@@ -196,7 +206,9 @@ def contenido_paquetes(sel, df_epi, episodios, A, df_alarmas, conect, completitu
             epi = episodios.set_index("episodio_id").loc[p["episodio_id"]]
             caps = sorted(set(ev["ventana_id_original"]), key=lambda x: pos.get(x, 0))
         else:                                             # captura limpia / incompleta sin episodio: sus novedades aisladas
-            sub = df_alarmas[df_alarmas["ventana_id"].isin([orden_caps[max(pos[v0] - 1, 0)], v0])]
+            # se toman varias capturas previas para que, si la anterior estuvo incompleta para un gestor, la
+            # comparación se haga con la última captura VÁLIDA de ese gestor (si no, todo parece «nuevo»)
+            sub = df_alarmas[df_alarmas["ventana_id"].isin(orden_caps[max(pos[v0] - 12, 0): pos[v0] + 1])]
             dn = marcar_nuevas_por_gestor(sub, completitud)
             ev = dn[(dn["ventana_id"] == v0) & dn["nueva"]]
             ev = asignar_tiempo_evento(ev, desfase_h=desfase_h) if len(ev) else ev.assign(t_evento=pd.NaT)
@@ -228,6 +240,7 @@ def contenido_paquetes(sel, df_epi, episodios, A, df_alarmas, conect, completitu
                 "alarma": r.get("alarmName"), "severidad": r.get("severidad_txt"),
                 "causa_probable": seud.limpiar_texto(r.get("probableCause")),
                 "objeto_(moi)": seud.limpiar_texto(r.get("moi")),
+                "_moi_crudo": PATRON_IP.sub("[IP]", str(r.get("moi"))) if pd.notna(r.get("moi")) else "",
                 "inicio_si_persistente_(local)": (_local(t, desfase_h) if r.get("origen") in ("persistente", "cronica")
                                                   and pd.notna(t) else None)})
             mapa.append({"paquete_id": pid, "evento_id": evento_id, "clase": p["clase"],
@@ -303,12 +316,24 @@ INSTRUCCIONES = [
     ("a) La primaria es la más temprana entre las candidatas compatibles (con tolerancia de 30 s; 15 min para la pérdida "
      "de conectividad, que se ve recién en la captura).", ""),
     ("b) Las demás alarmas están aguas abajo de la primaria según las dependencias verificadas.", ""),
-    ("c) El manual o la configuración explican los efectos observados a partir de la primaria.", ""),
+    ("c) El manual o la configuración explican los efectos observados a partir de la primaria: c = Sí solo si una "
+     "alarma o un dato de configuración muestra el MECANISMO. Si la causa queda fuera del paquete (par remoto, "
+     "energía no observada) o solo hay pérdidas de conectividad sin alarmas, c = No → «probable».", ""),
     ("(d) — coincidencia de los dos expertos — se calcula en la adjudicación; no se llena aquí.)", ""),
     ("", ""),
     ("Otros campos", "h"),
     ("mezcla: Sí si el paquete junta fallas independientes. fragmentado: Sí si la falla sigue en otro paquete o captura.", ""),
-    ("tiempo_min: minutos que le tomó el paquete. comentario: dudas sobre el protocolo, la planilla o el paquete.", ""),
+    ("tiempo_min: SOLO EL NÚMERO de minutos (p. ej. 5). comentario: dudas sobre el protocolo, la planilla o el paquete.", ""),
+    ("", ""),
+    ("Reglas confirmadas en el piloto (15-dic-2026)", "h"),
+    ("a) CONJUNTO PRIMARIO = las alarmas con la hora MÁS TEMPRANA (el mismo segundo) en el equipo o la interfaz donde "
+     "empieza la falla. Las que llegan después son consecuencia, aunque sean indicadores físicos (ETH_LOS, RSL_LOW). "
+     "Si solo hay pérdidas de conectividad, la primaria es la pérdida de conectividad de los equipos del SITIO MÁS "
+     "ALTO de cada rama.", ""),
+    ("b) Criterio c: ver arriba. Sin un mecanismo visible el estado es «probable», no «confirmada».", ""),
+    ("Ejemplo: la caída de un enlace de microondas en la cabecera (MW_LOF a las 22:03:44) es la primaria; RSL_LOW "
+     "(22:03:50, 6 s después, mismo puerto) es consecuencia; la pérdida de gestión del terminal que depende de ella, "
+     "también.", ""),
 ]
 
 
@@ -372,6 +397,7 @@ def _escribir_planilla(ruta, tablas, orden, experto):
             ws.auto_filter.ref = ws.dimensions
         return ws
 
+    tablas = {k: v.drop(columns=[c for c in v.columns if str(c).startswith("_")]) for k, v in tablas.items()}
     rk = {p: k for k, p in enumerate(orden)}
     ordenar = lambda d: d.sort_values("paquete_id", key=lambda s: s.map(rk), kind="mergesort") if len(d) else d
     hoja("Resumen", ordenar(tablas["Resumen"]), anchos={"archivos_faltantes_en_el_corte": 40, "cabecera": 10},
@@ -396,22 +422,246 @@ def _escribir_planilla(ruta, tablas, orden, experto):
     return ruta
 
 
+def _version_interna(tablas, seud, G=None):
+    """Copia de las tablas con columnas de NOMBRE REAL (sitio: código y nombre; equipo: nombre en red), para que los
+    expertos trabajen más rápido en la máquina autorizada. NO se comparte ni se versiona."""
+    import copy
+    inv_s = {p: r for r, p in seud.t["sitios"].items()}
+    inv_e = {p: r for r, p in seud.t["equipos"].items()}
+    nom_sitio = {}
+    if G is not None:
+        nom_sitio = {d.get("codigo"): d.get("nombre") for _, d in G.nodes(data=True) if d.get("clase") == "Sitio"}
+    real_s = lambda p: (f"{inv_s[p]} · {nom_sitio.get(inv_s[p], '')}".strip(" ·") if p in inv_s else "")
+    real_e = lambda p: inv_e.get(p, "")
+    t = copy.deepcopy(tablas)
+    if len(t["Alarmas"]):
+        a = t["Alarmas"]
+        a.insert(a.columns.get_loc("sitio") + 1, "sitio_REAL", a["sitio"].map(real_s))
+        a.insert(a.columns.get_loc("equipo") + 1, "equipo_REAL", a["equipo"].map(real_e))
+        if "_moi_crudo" in a:
+            a.insert(a.columns.get_loc("objeto_(moi)") + 1, "objeto_REAL", a.pop("_moi_crudo"))
+    if len(t["Resumen"]):
+        r = t["Resumen"]
+        r.insert(r.columns.get_loc("cabecera") + 1, "cabecera_REAL", r["cabecera"].map(real_s))
+    if len(t["Conectividad"]):
+        c = t["Conectividad"]
+        c.insert(c.columns.get_loc("sitio") + 1, "sitio_REAL", c["sitio"].map(real_s))
+        c.insert(c.columns.get_loc("equipo") + 1, "equipo_REAL", c["equipo"].map(real_e))
+    if len(t["Dependencias"]):
+        d = t["Dependencias"]
+        d["detalle_REAL"] = d["detalle"].astype(str).str.replace(
+            r"S-\d{3}", lambda m: f"{m.group(0)} [{real_s(m.group(0))}]", regex=True)
+    return t
+
+
 def generar_paquetes(sel, df_epi, episodios, A, df_alarmas, conect, completitud, desfase_h, carpeta,
-                     expertos=("A", "B"), semilla=SEED):
+                     expertos=("A", "B"), semilla=SEED, prefijo="piloto", G=None, nombres_reales=False):
     """Genera una planilla por experto (mismos paquetes, distinto orden), guarda el mapa privado de eventos y
-    actualiza la tabla privada de correspondencias. Devuelve las rutas."""
+    actualiza la tabla privada de correspondencias. Devuelve las rutas.
+    prefijo: "piloto" o "prueba" (nombre de las planillas y del mapa privado).
+    nombres_reales=True: además genera <prefijo>_experto_X_INTERNO_nombres_reales.xlsx (solo máquina autorizada)."""
     tablas, mapa, seud = contenido_paquetes(sel, df_epi, episodios, A, df_alarmas, conect, completitud, desfase_h)
     rng = np.random.default_rng(semilla)
     rutas = {}
+    interna = _version_interna(tablas, seud, G) if nombres_reales else None
+    def solo(tab, ids):
+        return {k: (v[v["paquete_id"].isin(ids)] if "paquete_id" in v.columns else v) for k, v in tab.items()}
     for x in expertos:
-        orden = list(sel["paquete_id"].iloc[rng.permutation(len(sel))])
-        rutas[x] = _escribir_planilla(os.path.join(carpeta, f"piloto_experto_{x}.xlsx"), tablas, orden, x)
-    os.makedirs(os.path.dirname(os.path.abspath(RUTA_MAPA)), exist_ok=True)
-    mapa.to_parquet(RUTA_MAPA, index=False)
-    sel.to_csv(os.path.join(os.path.dirname(RUTA_MAPA), "PRIVADO_piloto_seleccion.csv"), index=False)
+        ids = (set(sel.loc[sel["asignado"].astype(str).str.contains(x), "paquete_id"]) if "asignado" in sel.columns
+               else set(sel["paquete_id"]))
+        sub = sel[sel["paquete_id"].isin(ids)]
+        orden = list(sub["paquete_id"].iloc[rng.permutation(len(sub))])
+        rutas[x] = _escribir_planilla(os.path.join(carpeta, f"{prefijo}_experto_{x}.xlsx"), solo(tablas, ids), orden, x)
+        if interna is not None:
+            rutas[f"{x}_interno"] = _escribir_planilla(
+                os.path.join(carpeta, f"{prefijo}_experto_{x}_INTERNO_nombres_reales.xlsx"), solo(interna, ids), orden, x)
+    if "asignado" in sel.columns:      # todos los paquetes, SOLO seudónimos: para el preetiquetado de control (Claude)
+        rutas["todos_seudonimizada"] = _escribir_planilla(
+            os.path.join(carpeta, f"{prefijo}_TODOS_seudonimizada.xlsx"), tablas, list(sel["paquete_id"]), "control")
+    ruta_mapa = RUTA_MAPA if prefijo == "piloto" else RUTA_MAPA.replace("piloto", prefijo)
+    os.makedirs(os.path.dirname(os.path.abspath(ruta_mapa)), exist_ok=True)
+    mapa.to_parquet(ruta_mapa, index=False)
+    sel.to_csv(os.path.join(os.path.dirname(ruta_mapa), f"PRIVADO_{prefijo}_seleccion.csv"), index=False)
     rutas["correspondencias"] = seud.guardar()
-    rutas["mapa_eventos"] = RUTA_MAPA
+    rutas["mapa_eventos"] = ruta_mapa
     return rutas, tablas
+
+
+def seleccionar_prueba(episodios, fraccion_doble=0.2, semilla=SEED):
+    """Paquetes de PRUEBA: todos los episodios de la reserva (requiere el protocolo congelado), en orden aleatorio.
+    Reparto entre dos expertos, estratificado por tipo y escenario: un 20 % lo etiquetan AMBOS («AB», para medir el
+    acuerdo entre expertos) y el resto se alterna entre «A» y «B». Ninguno lleva preetiquetado."""
+    rng = np.random.default_rng(semilla)
+    ep = episodios[episodios["periodo"] == "reserva"].copy()
+    if ep.empty:
+        raise ValueError("No hay episodios de la reserva: ¿se congeló el protocolo y se usó incluir_reserva=True?")
+    ep = ep.iloc[rng.permutation(len(ep))].reset_index(drop=True)
+    ep["asignado"] = ""
+    turno = 0
+    for _, g in ep.groupby(["tipo", "escenario"]):
+        k = int(round(fraccion_doble * len(g)))
+        ep.loc[g.index[:k], "asignado"] = "AB"
+        for idx in g.index[k:]:
+            ep.at[idx, "asignado"] = "AB"[turno % 2]
+            turno += 1
+    return pd.DataFrame({"paquete_id": [f"T{k + 1:03d}" for k in range(len(ep))], "clase": ep["escenario"],
+                         "episodio_id": ep["episodio_id"], "ventana_id": ep["ventana_id"], "asignado": ep["asignado"]})
+
+
+def consolidar_prueba(fichas, roles, sel, ruta_salida, ruta_pre=None):
+    """Consolida el etiquetado de PRUEBA y muestra el AVANCE.
+    - Paquetes «AB»: compara A y B; si coinciden (estado y conjunto primario), la decisión final viene llena.
+    - Paquetes de un solo experto: la decisión final es la del experto. Si hay preetiquetado de Claude y no coincide,
+      se marca «alerta» para que el coordinador lo revise (el preetiquetado NUNCA reemplaza al experto).
+    Escribe la planilla de adjudicación (hoja «Adjudicacion», mismo formato que el piloto) y devuelve
+    (tabla, avance)."""
+    norm = lambda v: "" if v is None or (isinstance(v, float) and np.isnan(v)) else str(v).strip()
+    f = fichas.set_index(["paquete_id", "experto"])
+    prim = {x: _conj(roles, x) for x in sorted(roles["experto"].unique())}
+    pre_f = pre_c = None
+    if ruta_pre and os.path.exists(ruta_pre):
+        pre_f = pd.read_excel(ruta_pre, sheet_name="Fichas", dtype=str).set_index("paquete_id")["estado"]
+        pr = pd.read_excel(ruta_pre, sheet_name="Roles", dtype=str)
+        pre_c = (pr[pr["rol"].str.lower().str.strip() == "primaria"].groupby("paquete_id")["evento_id"]
+                 .apply(lambda s: ",".join(sorted(s))))
+    filas = []
+    for _, p in sel.iterrows():
+        pid, asig = p["paquete_id"], p["asignado"]
+        fila = {"paquete_id": pid, "asignado": asig}
+        listos = []
+        for x in ("A", "B"):
+            if x in asig:
+                e = norm(f["estado"].get((pid, x))) if (pid, x) in f.index else ""
+                fila[f"estado_{x}"] = e
+                fila[f"primarias_{x}"] = prim.get(x, pd.Series(dtype=str)).get(pid, "")
+                fila[f"criterios_abc_{x}"] = ("Sí" if (pid, x) in f.index and all(
+                    norm(f.at[(pid, x), c]).lower().startswith("s") for c in ("criterio_a", "criterio_b", "criterio_c"))
+                    else "No")
+                if e:
+                    listos.append(x)
+        completo = len(listos) == len(asig)
+        if pre_f is not None:
+            fila["estado_claude"] = norm(pre_f.get(pid))
+            fila["primarias_claude"] = pre_c.get(pid, "") if pre_c is not None else ""
+        fila["etiquetado"] = "completo" if completo else ("parcial" if listos else "pendiente")
+        estado_final = primarias_final = decidio = None
+        alerta = ""
+        if completo and asig == "AB":
+            igual = (fila["estado_A"] == fila["estado_B"]) and (fila["primarias_A"] == fila["primarias_B"])
+            fila["coinciden_expertos"] = "Sí" if igual else "No"
+            if igual:
+                estado_final, primarias_final, decidio = fila["estado_A"], fila["primarias_A"], "acuerdo A y B"
+            else:
+                alerta = "adjudicar (A y B no coinciden)"
+        elif completo:
+            x = asig
+            estado_final, primarias_final, decidio = fila[f"estado_{x}"], fila[f"primarias_{x}"], f"experto {x}"
+            if pre_f is not None and (fila["estado_claude"] != estado_final or fila["primarias_claude"] != primarias_final):
+                alerta = "revisar (no coincide con el preetiquetado)"
+        if estado_final == "confirmada y observable" and any(
+                fila.get(f"criterios_abc_{x}") == "No" for x in asig if f"criterios_abc_{x}" in fila):
+            estado_final, alerta = "probable", (alerta + "; " if alerta else "") + "confirmada sin a-b-c = Sí → probable"
+        fila.update(alerta=alerta, estado_final=estado_final, primarias_final=primarias_final, decidio=decidio,
+                    comentario=None)
+        filas.append(fila)
+    t = pd.DataFrame(filas)
+    os.makedirs(os.path.dirname(os.path.abspath(ruta_salida)), exist_ok=True)
+    t.to_excel(ruta_salida, index=False, sheet_name="Adjudicacion")
+    avance = {"paquetes": len(t), "completos": int((t["etiquetado"] == "completo").sum()),
+              "parciales": int((t["etiquetado"] == "parcial").sum()),
+              "pendientes": int((t["etiquetado"] == "pendiente").sum()),
+              "a_adjudicar_AB": int(t["alerta"].str.startswith("adjudicar").sum()),
+              "alertas_preetiquetado": int(t["alerta"].str.contains("preetiquetado").sum()),
+              "estados_finales": t["estado_final"].value_counts().to_dict()}
+    return t, avance
+
+
+# ============================================================================================ preetiquetado
+def aplicar_preetiquetado(ruta_planilla, ruta_pre, ruta_salida, ciegos=()):
+    """Copia la planilla de un experto agregando el PREETIQUETADO (propuesta) en los paquetes que NO son ciegos:
+    Fichas → estado, criterios, confianza, mezcla y fragmentado prellenados + columna «propuesta_justificacion»;
+    Alarmas → columna «rol_propuesto» y «rol» prellenado con la propuesta. El experto confirma o cambia.
+    En los paquetes ciegos no aparece ninguna propuesta (columna «modo» = ciego).
+    ruta_pre: Excel con hojas «Fichas» (paquete_id, estado, criterio_a…c, confianza, mezcla, fragmentado,
+    justificacion) y «Roles» (evento_id, rol)."""
+    from openpyxl import load_workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    ciegos = set(ciegos)
+    pf = pd.read_excel(ruta_pre, sheet_name="Fichas", dtype=str).set_index("paquete_id")
+    pr = pd.read_excel(ruta_pre, sheet_name="Roles", dtype=str).set_index("evento_id")["rol"]
+    wb = load_workbook(ruta_planilla)
+    gris = PatternFill("solid", fgColor="E8EEF4")
+    cab = PatternFill("solid", fgColor="0B5D8F")
+
+    def nueva_col(ws, titulo, ancho=18):
+        j = ws.max_column + 1
+        c = ws.cell(row=1, column=j, value=titulo)
+        c.font = Font(name="Arial", bold=True, color="FFFFFF"); c.fill = cab
+        c.alignment = Alignment(wrap_text=True, vertical="center")
+        ws.column_dimensions[c.column_letter].width = ancho
+        return j
+    ws = wb["Fichas"]
+    hdr = {c.value: c.column for c in ws[1]}
+    j_modo = nueva_col(ws, "modo", 12)
+    j_just = nueva_col(ws, "propuesta_justificacion", 70)
+    for row in ws.iter_rows(min_row=2):
+        pid = row[hdr["paquete_id"] - 1].value
+        ciego = pid in ciegos or pid not in pf.index
+        ws.cell(row=row[0].row, column=j_modo, value="ciego" if ciego else "revisión")
+        if ciego:
+            continue
+        for campo in ("estado", "criterio_a", "criterio_b", "criterio_c", "confianza", "mezcla", "fragmentado"):
+            if campo in hdr and campo in pf.columns and pd.notna(pf.at[pid, campo]):
+                ws.cell(row=row[0].row, column=hdr[campo], value=pf.at[pid, campo])
+        x = ws.cell(row=row[0].row, column=j_just, value=pf.at[pid, "justificacion"] if "justificacion" in pf else None)
+        x.alignment = Alignment(wrap_text=True, vertical="top"); x.fill = gris
+    ws = wb["Alarmas"]
+    hdr = {c.value: c.column for c in ws[1]}
+    j_prop = nueva_col(ws, "rol_propuesto", 18)
+    for row in ws.iter_rows(min_row=2):
+        pid, eid = row[hdr["paquete_id"] - 1].value, row[hdr["evento_id"] - 1].value
+        if pid in ciegos or eid not in pr.index or pd.isna(pr.get(eid)):
+            continue
+        ws.cell(row=row[0].row, column=j_prop, value=pr[eid]).fill = gris
+        ws.cell(row=row[0].row, column=hdr["rol"], value=pr[eid])
+    wi = wb["Instrucciones"]
+    n = wi.max_row + 2
+    for k, t in enumerate([
+        "PREETIQUETADO (modo «revisión»): la ficha y la columna «rol» ya traen una PROPUESTA con su justificación.",
+        "Revísela como si fuera de un colega: si está de acuerdo, déjela; si no, cámbiela. No la acepte por defecto.",
+        "La columna gris «rol_propuesto» no se toca: sirve para medir cuánto se corrigió la propuesta.",
+        "Paquetes en modo «ciego»: no traen propuesta; etiquételos desde cero, sin consultar otros paquetes ni colegas."]):
+        c = wi.cell(row=n + k, column=1, value=t)
+        c.font = Font(name="Arial", size=10, bold=(k == 0)); c.alignment = Alignment(wrap_text=True)
+    os.makedirs(os.path.dirname(os.path.abspath(ruta_salida)), exist_ok=True)
+    wb.save(ruta_salida)
+    return ruta_salida
+
+
+def comparar_con_preetiquetado(ruta_pre, fichas, roles, ciegos=None):
+    """¿Cuánto coincide el preetiquetado con lo que decidió el experto? Por paquete y en resumen.
+    En los paquetes CIEGOS mide la validez del preetiquetado (criterio del piloto: ≥ 80 % en conjunto primario);
+    en los de REVISIÓN mide cuánto se corrigió (anclaje)."""
+    pf = pd.read_excel(ruta_pre, sheet_name="Fichas", dtype=str).set_index("paquete_id")
+    pr = pd.read_excel(ruta_pre, sheet_name="Roles", dtype=str)
+    prim_pre = (pr[pr["rol"].str.lower().str.strip() == "primaria"].groupby("paquete_id")["evento_id"]
+                .apply(lambda s: ",".join(sorted(s))))
+    filas = []
+    for (pid, x), f in fichas.groupby(["paquete_id", "experto"]):
+        r = roles[(roles["paquete_id"] == pid) & (roles["experto"] == x)]
+        prim_exp = ",".join(sorted(r.loc[r["rol"].astype(str).str.lower().str.strip() == "primaria", "evento_id"]))
+        rp = pr[pr["paquete_id"] == pid].set_index("evento_id")["rol"]
+        comunes = r.set_index("evento_id")["rol"].dropna().astype(str).str.strip()
+        comunes = comunes[comunes.index.isin(rp.index)]
+        filas.append({"paquete_id": pid, "experto": x,
+                      "modo": "ciego" if (ciegos is not None and pid in set(ciegos)) else "revisión",
+                      "estado_igual": str(f["estado"].iloc[0]) == str(pf["estado"].get(pid)),
+                      "conjunto_igual": prim_exp == prim_pre.get(pid, ""),
+                      "roles_iguales_%": round(100 * float((comunes == rp.reindex(comunes.index)).mean()), 1)
+                      if len(comunes) else None})
+    t = pd.DataFrame(filas)
+    res = t.groupby("modo")[["estado_igual", "conjunto_igual"]].mean().round(3) if len(t) else t
+    return t, res
 
 
 # ============================================================================================ lectura y adjudicación
@@ -431,6 +681,12 @@ def _conj(roles, x):
     return r.groupby("paquete_id")["evento_id"].apply(lambda s: ",".join(sorted(s)))
 
 
+def _minutos(s):
+    """Minutos como número aunque se escriban como texto («5 minutos», «5,5 min»)."""
+    x = s.astype(str).str.extract(r"(\d+(?:[.,]\d+)?)")[0].str.replace(",", ".", regex=False)
+    return pd.to_numeric(x, errors="coerce")
+
+
 def metricas_piloto(fichas, roles, mapa=None):
     """Lo que el piloto debe medir: tiempo por paquete, acuerdo entre expertos (estado, equipo primario, conjunto),
     estados y dudas. Solo conteos."""
@@ -442,7 +698,7 @@ def metricas_piloto(fichas, roles, mapa=None):
     comunes = fa.index.intersection(fb.index)
     ca, cb = _conj(roles, a).reindex(comunes).fillna(""), _conj(roles, b).reindex(comunes).fillna("")
     out = {"paquetes": len(comunes),
-           "tiempo_medio_min": round(float(pd.to_numeric(fichas["tiempo_min"], errors="coerce").mean()), 1),
+           "tiempo_medio_min": round(float(_minutos(fichas["tiempo_min"]).mean()), 1),
            "kappa_estado": kappa_cohen(fa.loc[comunes, "estado"], fb.loc[comunes, "estado"]),
            "acuerdo_estado": round(float((fa.loc[comunes, "estado"].astype(str) == fb.loc[comunes, "estado"].astype(str)).mean()), 3),
            "acuerdo_conjunto_primario": round(float((ca == cb).mean()), 3),
