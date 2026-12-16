@@ -1,0 +1,23 @@
+{
+ "congelado": "2026-12-16T00:09:37",
+ "corte_reserva": "2026-11-19 14:30:02",
+ "huella_codigo": "e1af9d7f3983b9bb",
+ "parametros": {
+  "encadenar": 4,
+  "min_eventos": 2,
+  "persist_h": 1.0,
+  "umbral_masivo": 3,
+  "tau": 30.0,
+  "gamma": 0.7,
+  "max_saltos": 8,
+  "direccional": true,
+  "tipos_consecuencia": "TIPOS_PERDIDA_GESTION",
+  "penalizacion": 0.1,
+  "metrica_principal": "Top-1 por conjunto primario",
+  "regla_conjunto": "alarmas del primer segundo en el equipo/interfaz de inicio; solo conectividad -> sitio más alto de cada rama",
+  "criterio_c": "Sí solo con mecanismo visible; si no, probable",
+  "etiquetado_prueba": "ciego, repartido A/B con 20 % doble; preetiquetado solo control",
+  "umbral_HE6_pp": 15
+ },
+ "notas": "Protocolo v0.3 tras el piloto (reglas a y b confirmadas el 15-dic)"
+}
