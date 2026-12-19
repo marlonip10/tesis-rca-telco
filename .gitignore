@@ -65,3 +65,4 @@ Thumbs.db
 **/*INTERNO*
 reports/prueba/
 !config/verdad_prueba.json
+!results/prueba/resumen_prueba.json
