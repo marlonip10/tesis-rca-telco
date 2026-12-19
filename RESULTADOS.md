@@ -1,4 +1,4 @@
-# Resultados del motor de inferencia (v0.2c, cierre del Sprint 2, y v0.3, diciembre 2026)
+# Resultados del motor de inferencia (v0.2c, cierre del Sprint 2; v0.3 y prueba preliminar, diciembre 2026)
 
 > **Nota sobre los datos.** Este repositorio es público y **no contiene datos del operador** (alarmas, inventario,
 > topología, IPs ni nombres de equipos). Los notebooks se publican sin salidas y se ejecutan en la máquina autorizada
@@ -103,13 +103,69 @@ La ventaja del motor se reduce a 7,5 puntos de Top-1 (frente a 40 en la v0.2c), 
 revisa el operador (1,5 frente a 2,4). Es una señal para el ajuste en desarrollo antes del congelamiento; la medición
 válida para las hipótesis será con las etiquetas de los expertos. Detalle: [`results/motor_v1/por_fold_sintetico_v03.csv`](results/motor_v1/por_fold_sintetico_v03.csv).
 
+## Prueba preliminar sobre la reserva (v0.3, 18-dic-2026)
+
+> **Resultado preliminar.** Primera evaluación sobre datos que ningún método vio durante el desarrollo. La muestra es
+> pequeña y los intervalos son anchos: la evaluación se ampliará con el lote de capturas posteriores al 10-dic-2026,
+> con el mismo protocolo congelado.
+
+**Cómo se hizo**
+- **Congelamiento del protocolo (16-dic-2026):** [`config/protocolo_congelado.json`](config/protocolo_congelado.json),
+  con la huella del código y los parámetros.
+  - El método principal preregistrado es **T3+**: el motor Hawkes topológico en el que las pérdidas de conectividad y de
+    gestión cuentan como consecuencia (puntaje × 0,1).
+  - Se decidió con datos de desarrollo y simulación, antes de abrir la reserva.
+- **Etiquetado a ciegas:** dos expertos del NOC etiquetaron los 55 episodios de la reserva, el 20 % por ambos.
+  - Acuerdo en el estado: 100 % (kappa 1,0). Acuerdo en el conjunto primario: 64 %. Los desacuerdos fueron sobre la
+    amplitud del conjunto (alarmas que llegan unos segundos después), no sobre dónde empezó la falla.
+  - Los desacuerdos y las inconsistencias con las reglas del protocolo los adjudicó el coordinador.
+- **Verdad final:** 18 episodios confirmados, 26 probables y 11 sin falla. Se cerró con una huella SHA-256
+  ([`config/verdad_prueba.json`](config/verdad_prueba.json)) antes de correr los métodos.
+- **Evaluación:** todos los métodos se entrenaron solo con desarrollo (cuaderno
+  [`09_evaluacion_prueba.ipynb`](notebooks/09_evaluacion_prueba.ipynb)).
+
+**Análisis principal: 18 episodios confirmados** (todos masivos)
+
+| Método | Top-1 (conjunto primario) [IC 95 %] | Top-3 | MRR | Equipos revisados |
+|---|---|---|---|---|
+| **T3+ · Motor con pérdida de gestión como consecuencia** | **0,50** [0,28–0,72] | **0,83** | **0,69** | **1,78** |
+| T1 · la más cercana al núcleo primero | 0,50 [0,28–0,72] | 0,72 | 0,64 | 2,06 |
+| Línea base: la más severa, luego la más temprana | 0,39 [0,17–0,61] | 0,50 | 0,48 | 4,00 |
+| T0 · por hora de llegada | 0,33 [0,11–0,56] | 0,39 | 0,44 | 4,28 |
+| T3 · Motor sin la mejora (ablación) | 0,17 [0,00–0,39] | 0,67 | 0,44 | 2,67 |
+
+**Análisis de sensibilidad: 44 episodios confirmados + probables**
+- T3+: Top-1 0,66, Top-3 0,93, 1,41 equipos revisados.
+- Línea base y T1: Top-1 0,73.
+- En los 21 episodios puntuales (una sola falla en un equipo) la línea base acierta el 100 %.
+
+**Lectura**
+- **La hipótesis HE6 no se confirma con esta muestra.** HE6 pide una mejora de al menos 15 puntos de Top-1 sobre la
+  línea base.
+  - T3+ la supera por 11 puntos en el análisis principal (IC 95 % [−11, +39]) y queda 7 puntos por debajo en el de
+    sensibilidad.
+  - Ninguna comparación es significativa con McNemar y corrección de Holm.
+- **La ventaja de T3+ está en el orden de la lista.** En los 23 episodios masivos:
+  - pone la primaria entre las 3 primeras en el 87 % de los casos, frente al 48–70 % de las referencias;
+  - su peor posición es la 6.ª, frente a la 19.ª a 35.ª de la línea base, T1 y T0;
+  - con T3+ el operador revisa 1,8 equipos en los confirmados, frente a 4,0 con la línea base.
+- **La mejora preregistrada funciona en datos reales.** T3+ supera a T3 por 33 puntos en los confirmados (6 aciertos
+  exclusivos frente a 0; p = 0,03 sin ajustar).
+- **La topología es la señal principal.** Un método simple (el equipo más cercano al núcleo) empata con T3+ en Top-1; el
+  componente temporal aprendido aporta sobre todo robustez, al evitar errores lejanos.
+- **Diferencia de relojes.** El gestor registra a veces la pérdida de gestión unos minutos antes que la alarma física
+  que la explica. Esto afecta a los métodos que dependen del orden temporal.
+
+Detalle: [`results/prueba/`](results/prueba/) (métricas, comparaciones y resumen).
+
 ## Limitaciones y próximos pasos
 
 - La exactitud proviene de una **simulación** que favorece la restricción topológica del motor: es un techo optimista.
   La métrica de la tesis será la medida con la etiqueta **oro** (NOC), hoy en revisión, y la **plata** (manuales Huawei).
 - Versiones: `v0.2b` (primera corrida real) → `v0.2c` (estructura de parentesco acíclica, hora del evento,
   particiones por incidentes). En la simulación, el Top-1 pasó de 0,772 a 0,914.
-- v0.3: el piloto de etiquetado (19 paquetes, dos expertos, Anexo E del plan) cierra el protocolo; luego se congela y se
-  evalúa una sola vez sobre la reserva de prueba y las capturas posteriores.
-- Siguiente: ajuste del motor en desarrollo (pérdidas de conectividad y alarmas de comunicación como consecuencias),
-  búsqueda de hiperparámetros y capa GraphRAG + LLM (Sprint 5).
+- v0.3: el piloto de etiquetado (19 paquetes, dos expertos, Anexo E del plan) cerró el protocolo, que se congeló el
+  16-dic-2026. La prueba preliminar sobre la reserva tiene 18 episodios confirmados: no alcanza para concluir sobre
+  las hipótesis.
+- Siguiente: etiquetar con el mismo protocolo el lote de capturas posteriores al 10-dic-2026 y sumar sus episodios a la
+  prueba, sin reentrenar ni cambiar el motor; después, la capa GraphRAG + LLM (Sprint 5).
