@@ -1,0 +1,20 @@
+{
+  "fecha_cierre": "2026-12-18T22:20:09",
+  "archivo": "reports/prueba/adjudicacion_prueba_final.xlsx",
+  "huella": "0be4ed80b5a1928b",
+  "paquetes": 55,
+  "estados": {
+    "probable": 26,
+    "confirmada y observable": 18,
+    "sin alarmas observadas": 11
+  },
+  "decidio": {
+    "experto B": 20,
+    "experto A": 14,
+    "acuerdo A y B": 7,
+    "coordinador": 6,
+    "experto A (consultado)": 4,
+    "coordinador (corrección)": 4
+  },
+  "nota": "Verdad de la prueba cerrada ANTES de correr cualquier método sobre la reserva."
+}

@@ -64,3 +64,4 @@ Thumbs.db
 # v0.3: planillas internas con nombres reales (solo máquina autorizada)
 **/*INTERNO*
 reports/prueba/
+!config/verdad_prueba.json
