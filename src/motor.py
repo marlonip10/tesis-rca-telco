@@ -40,22 +40,32 @@ except ImportError:
     from etiquetado import col_tiempo, COL_EQUIPO
 
 
+# Eventos que solo indican que el gestor perdió contacto con el equipo (efecto, no inicio de la falla).
+TIPOS_PERDIDA_GESTION = ("CONECTIVIDAD_PERDIDA", "NE_COMMU_BREAK", "NE_NOT_LOGIN", "GNE_CONNECT_FAIL",
+                         "SIM_COMUNICACION_PERDIDA")
+
+
 class HawkesTopologico:
     def __init__(self, G, max_saltos=8, gamma=0.7, tau=30.0, beta0=1 / 120, iteraciones=50, alpha0=0.05,
                  alpha_inicial=0.5, suavizado=1.0, ventana_s=900.0, direccional=True, holgura_saltos=0, J=None,
-                 tol=1e-4, semilla=42):
+                 tol=1e-4, semilla=42, tipos_consecuencia=None, penalizacion=0.1):
         """max_saltos: saltos en el grafo físico (equipo–enlace–equipo cuenta 2); gamma: atenuación por salto;
         tau: tolerancia de jitter (s); beta0: tasa inicial del núcleo (1/s); alpha0 y suavizado: prior de α para
         pares de tipos poco vistos; alpha_inicial: arranque del EM; ventana_s: duración de observación de cada
         incidente (una ventana de 15 min), para que μ quede en alarmas por segundo como el núcleo;
         direccional: una alarma solo puede ser «padre» de otra si su sitio no está más lejos del núcleo que el del
-        hijo (+ holgura_saltos): las fallas se propagan aguas abajo (conocimiento topológico, no de los manuales)."""
+        hijo (+ holgura_saltos): las fallas se propagan aguas abajo (conocimiento topológico, no de los manuales).
+        tipos_consecuencia (v0.3, opcional): tipos de evento que solo dicen que el GESTOR perdió contacto con un equipo
+        (pérdida de conectividad, NE_COMMU_BREAK…). Son efecto de una falla, no su inicio: su score de primaria se
+        multiplica por `penalizacion` (siguen pudiendo quedar primeros si no hay nada más). None = motor de la v1."""
         self.G = G
         self.F = subgrafo_fisico(G)
         self.max_saltos, self.gamma, self.tau = max_saltos, gamma, tau
         self.beta, self.iteraciones, self.alpha0, self.suavizado, self.tol = beta0, iteraciones, alpha0, suavizado, tol
         self.alpha_inicial, self.T, self.semilla = alpha_inicial, ventana_s, semilla
         self.direccional, self.holgura = direccional, holgura_saltos
+        self.tipos_consecuencia = frozenset(tipos_consecuencia or ())
+        self.penalizacion = penalizacion
         J = J if J is not None else jerarquia_sitios(G, grafo_sitios(G))
         nivel = dict(zip(J["sitio"], J["saltos_al_nucleo"]))
         self.nivel_eq = {n: nivel.get(d.get("sitio"), np.nan) for n, d in G.nodes(data=True) if d.get("clase") == "Equipo"}
@@ -66,7 +76,8 @@ class HawkesTopologico:
         return {"direccional": self.direccional, "holgura_saltos": self.holgura,
                 "max_saltos": self.max_saltos, "gamma": self.gamma, "tau": self.tau, "iteraciones": self.iteraciones,
                 "alpha0": self.alpha0, "alpha_inicial": self.alpha_inicial, "suavizado": self.suavizado,
-                "ventana_s": self.T}
+                "ventana_s": self.T, "tipos_consecuencia": sorted(self.tipos_consecuencia),
+                "penalizacion": self.penalizacion if self.tipos_consecuencia else None}
 
     # ----------------------------------------------------------------------------------------- utilidades
     def _dist(self, u):
@@ -196,7 +207,11 @@ class HawkesTopologico:
         except np.linalg.LinAlgError:
             D = P.copy()
         desc = D.sum(axis=1)
-        return p0, desc, p0 * (1 + desc), P
+        sc = p0 * (1 + desc)
+        if self.tipos_consecuencia:
+            sc = np.where(np.isin(np.asarray(ev["tipo"], dtype=object), list(self.tipos_consecuencia)),
+                          sc * self.penalizacion, sc)
+        return p0, desc, sc, P
 
     def rankear(self, df_inc, nivel="equipo"):
         """Ranking por incidente/episodio (mismo formato que evaluacion.rankear).

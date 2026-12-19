@@ -1,0 +1,6 @@
+metodo,episodios,top_1_alarma,top_1_equipo,top_3_alarma,top_5_alarma,mrr_alarma,equipos_revisados,abstencion,top_1_ic95
+T3+ · Hawkes con pérdida de gestión como consecuencia,44,0.659,0.75,0.932,0.977,0.791,1.41,0.0,"[0.52, 0.80]"
+T3 · Hawkes topológico,44,0.545,0.614,0.818,0.932,0.694,1.77,0.0,"[0.39, 0.70]"
+"Línea base (severidad, luego hora)",44,0.727,0.727,0.773,0.818,0.77,2.25,0.0,"[0.59, 0.86]"
+T1 · topológico,44,0.727,0.727,0.841,0.886,0.8,1.5,0.0,"[0.61, 0.86]"
+T0 · temporal,44,0.659,0.659,0.727,0.818,0.722,2.43,0.0,"[0.52, 0.80]"

@@ -60,3 +60,9 @@ __pycache__/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# v0.3: planillas internas con nombres reales (solo máquina autorizada)
+**/*INTERNO*
+reports/prueba/
+!config/verdad_prueba.json
+!results/prueba/resumen_prueba.json

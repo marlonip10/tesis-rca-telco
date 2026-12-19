@@ -1,0 +1,56 @@
+{
+  "fecha": "2026-12-18T22:26:11",
+  "huella_verdad": "0be4ed80b5a1928b",
+  "metodo_principal": "T3+ · Hawkes con pérdida de gestión como consecuencia",
+  "hiperparametros": {
+    "tau": 30.0,
+    "gamma": 0.7,
+    "max_saltos": 8,
+    "direccional": true
+  },
+  "penalizacion_T3mas": 0.1,
+  "episodios": {
+    "principal · confirmadas": 18,
+    "sensibilidad · confirmadas + probables": 44
+  },
+  "top_1_alarma": {
+    "principal · confirmadas": {
+      "T3+ · Hawkes con pérdida de gestión como consecuencia": 0.5,
+      "T3 · Hawkes topológico": 0.167,
+      "Línea base (severidad, luego hora)": 0.389,
+      "T1 · topológico": 0.5,
+      "T0 · temporal": 0.333
+    },
+    "sensibilidad · confirmadas + probables": {
+      "T3+ · Hawkes con pérdida de gestión como consecuencia": 0.659,
+      "T3 · Hawkes topológico": 0.545,
+      "Línea base (severidad, luego hora)": 0.727,
+      "T1 · topológico": 0.727,
+      "T0 · temporal": 0.659
+    }
+  },
+  "estado_protocolo": {
+    "congelado": "2026-12-16T00:09:37",
+    "corte_reserva": "2026-11-19 14:30:02",
+    "huella_codigo": "e1af9d7f3983b9bb",
+    "parametros": {
+      "encadenar": 4,
+      "min_eventos": 2,
+      "persist_h": 1.0,
+      "umbral_masivo": 3,
+      "tau": 30.0,
+      "gamma": 0.7,
+      "max_saltos": 8,
+      "direccional": true,
+      "tipos_consecuencia": "TIPOS_PERDIDA_GESTION",
+      "penalizacion": 0.1,
+      "metrica_principal": "Top-1 por conjunto primario",
+      "regla_conjunto": "alarmas del primer segundo en el equipo/interfaz de inicio; solo conectividad -> sitio más alto de cada rama",
+      "criterio_c": "Sí solo con mecanismo visible; si no, probable",
+      "etiquetado_prueba": "ciego, repartido A/B con 20 % doble; preetiquetado solo control",
+      "umbral_HE6_pp": 15
+    },
+    "notas": "Protocolo v0.3 tras el piloto (reglas a y b confirmadas el 15-dic)",
+    "codigo_sin_cambios": true
+  }
+}

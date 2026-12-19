@@ -1,0 +1,5 @@
+frente_a,solo_acierta_principal,solo_acierta_otro,p_mcnemar,diferencia_top1,dif_ic95,p_holm,significativo_5pct
+T3 · Hawkes topológico,6,0,0.0312,0.333,"[+0.11, +0.56]",0.1248,No
+"Línea base (severidad, luego hora)",4,2,0.6875,0.111,"[-0.11, +0.39]",1.0,No
+T1 · topológico,1,1,1.0,0.0,"[-0.17, +0.17]",1.0,No
+T0 · temporal,4,1,0.375,0.167,"[-0.06, +0.39]",1.0,No
