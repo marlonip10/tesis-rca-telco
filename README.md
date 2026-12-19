@@ -16,14 +16,16 @@ tesis-rca-telco/
 ├── .gitignore           ✓ reglas de lo que NO se sube
 ├── config/
 │   ├── reglas_red.ejemplo.json   ✓ plantilla con valores ficticios de reglas_red.json
-│   └── protocolo_congelado.json  ✓ se crea UNA vez al congelar el protocolo (fecha + huella del código; sin datos)
+│   ├── protocolo_congelado.json  ✓ se crea UNA vez al congelar el protocolo (fecha + huella del código; sin datos)
+│   └── verdad_prueba.json        ✓ cierre de la verdad de la prueba (fecha + huella de la adjudicación; sin datos)
 ├── data/                X nada de esta carpeta se publica (solo los .gitkeep)
 │   ├── raw/             X ventanas DD_MM_AAAA_HH_MM_SS/*.json + red.xlsx + reglas_red.json
 │   ├── interim/         X intermedios + PRIVADO_correspondencias.xlsx (seudónimo ↔ nombre real) + mapa del piloto
 │   └── processed/       X salidas regenerables: dataset_consolidado.*, alarmas_sectoriales.csv, grafo_v1.*
 ├── notebooks/           ✓ sin salidas (nbstripout) · 01 ingesta · 02 EDA · 03 baseline · 04 grafo
 │                        #   05 etiquetado y validación (v0.2c) · 06 features · 07 motor v1 + resultados por fold
-│                        #   08 episodios, conectividad y piloto de etiquetado (v0.3)
+│                        #   08 episodios, conectividad, piloto y etiquetado de prueba (v0.3)
+│                        #   09 evaluación en la prueba (reserva) · resultado preliminar
 ├── src/                 ✓ ingesta.py · baseline.py · grafo.py · visual.py (grafos interactivos)
 │                        #   etiquetado.py (incidentes, plata/oro) · evaluacion.py (folds, métricas)
 │                        #   sintetico.py (avalanchas simuladas) · manuales.py (reglas desde PDF Huawei)
@@ -32,12 +34,13 @@ tesis-rca-telco/
 ├── docs/                ✓ entregables (Markdown) + ontología (.ttl) + catálogo y reglas de los manuales (.csv)
 │   ├── figuras/         X figuras con la topología (grafo_*.png)
 │   └── figuras_publicas/ ✓ figuras sin datos de la red (arquitectura, metodología, resultados simulados)
-├── reports/             X vistas interactivas (.html), planillas (.xlsx), piloto/ (planillas de los expertos) y demos
+├── reports/             X vistas interactivas (.html), planillas (.xlsx), piloto/ y prueba/ (planillas de los expertos) y demos
 │   ├── sprint1/
 │   └── sprint2/
 ├── results/
 │   ├── baseline/        X rankings por ventana (listan equipos)
-│   └── motor_v1/        ✓ métricas por partición de la simulación (resumen_*.csv, resumen_motor_v1.json)
+│   ├── motor_v1/        ✓ métricas por partición de la simulación (resumen_*.csv, resumen_motor_v1.json)
+│   └── prueba/          ✓ métricas agregadas de la prueba preliminar (metricas_*.csv, comparaciones_*.csv, resumen_prueba.json)
 └── mlruns/              X base local de MLflow y modelos .pkl: `mlflow ui --backend-store-uri sqlite:///mlruns/mlflow.db`
 ```
 
@@ -47,7 +50,7 @@ tesis-rca-telco/
   conexión de la red (`data/raw/reglas_red.json`), las vistas HTML, las planillas, los modelos `.pkl` ni la base de
   MLflow: todos llevan topología, IPs o nombres de equipos. Las credenciales del scraping nunca entran al repositorio.
 - Los notebooks se publican **sin salidas** (filtro `nbstripout`); los resultados agregados están en
-  [`RESULTADOS.md`](RESULTADOS.md) y en `results/motor_v1/`.
+  [`RESULTADOS.md`](RESULTADOS.md) y en `results/motor_v1/` y `results/prueba/`.
 - `data/raw/reglas_red.json` guarda las excepciones de enganche y los enlaces ópticos confirmados con el NOC;
   su formato está en `config/reglas_red.ejemplo.json` (valores ficticios).
 - Lo que está en `data/processed/` se regenera corriendo los notebooks 01 y 04 (o `python src/ingesta.py` y
@@ -67,6 +70,14 @@ Cambios (detalle en [`docs/07_episodios_v03.md`](docs/07_episodios_v03.md)):
   las alarmas «nuevas».
 - Simulación con fallas que aíslan sitios (`p_aislante`); con `p_aislante=0` da los mismos números de la v0.2c.
 - `reglas_red.json` se lee aunque tenga BOM (Bloc de notas).
+- **Reglas confirmadas en el piloto (15-dic-2026):**
+  - a) El conjunto primario son las alarmas del primer segundo en el equipo o la interfaz donde empieza la falla.
+  - b) Una etiqueta solo es «confirmada» si una alarma muestra el mecanismo de la falla.
+- **Motor T3+** (método principal preregistrado): las pérdidas de conectividad y de gestión cuentan como consecuencia.
+- **Congelamiento del protocolo (16-dic-2026)** y **etiquetado de prueba**: 55 episodios de la reserva, a ciegas, por dos
+  expertos (20 % por ambos), con adjudicación. La verdad se cerró con una huella (`config/verdad_prueba.json`).
+- **Evaluación preliminar** (cuaderno 09): resultados en [`RESULTADOS.md`](RESULTADOS.md). Se ampliará con las capturas
+  posteriores al 10-dic-2026 sin cambiar el motor.
 
 ## Puesta en marcha
 
@@ -74,6 +85,7 @@ Cambios (detalle en [`docs/07_episodios_v03.md`](docs/07_episodios_v03.md)):
 python -m venv .venv            # en Windows: C:\Entornos_PY\venv_tesis_rca
 pip install -r requirements.txt
 # copiar las ventanas, red.xlsx y reglas_red.json en data/raw/ y correr los notebooks en orden: 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08
+# el 09 (evaluación en la prueba) se corre solo con el protocolo congelado y la verdad adjudicada
 # ver los experimentos registrados:  mlflow ui --backend-store-uri sqlite:///mlruns/mlflow.db
 ```
 
@@ -98,9 +110,10 @@ pip install -r requirements.txt
 | Protocolo de validación | `docs/04_protocolo_validacion.md` + `docs/reglas_causales_huawei.csv` + `docs/catalogo_alarmas.csv` + `src/etiquetado.py` + `src/evaluacion.py` + `src/sintetico.py` + `src/manuales.py` + `notebooks/05_etiquetado_validacion.ipynb` + `reports/sprint2/planilla_oro_NOC.xlsx` + `reports/sprint2/revision_reglas_RTN320.xlsx` |
 | Ingeniería de atributos (features) | `docs/05_features.md` + `src/features.py` + `notebooks/06_features.ipynb` |
 | Motor de inferencia v1 | `docs/06_motor_v1.md` + `src/motor.py` + `notebooks/07_motor_v1.ipynb` |
-| Resultados por fold (preliminares) | `notebooks/07_motor_v1.ipynb` §6–7 + `results/motor_v1/` (simulación; oro/plata cuando estén) |
+| Resultados por fold (preliminares) | `notebooks/07_motor_v1.ipynb` §6–7 + `results/motor_v1/` (simulación) |
 | Demo + breve informe | *pendiente* → `reports/sprint2/` |
 | v0.3 · Episodios, conectividad y piloto (Anexo E) | `docs/07_episodios_v03.md` + `src/conectividad.py` + `src/episodios.py` + `src/piloto.py` + `notebooks/08_episodios_piloto.ipynb` + `reports/piloto/` (X) |
+| v0.3 · Congelamiento, etiquetado de prueba y evaluación preliminar | `config/protocolo_congelado.json` + `config/verdad_prueba.json` + `notebooks/08_episodios_piloto.ipynb` §9–12 + `notebooks/09_evaluacion_prueba.ipynb` + `results/prueba/` + `reports/prueba/` (X) |
 
 ### Sprint 3 (adelantado)
 

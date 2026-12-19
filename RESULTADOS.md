@@ -94,14 +94,20 @@ sigue dando exactamente los mismos números de la tabla anterior).
 
 | Método | Top-1 (conjunto primario) | Top-3 | MRR | Equipos revisados |
 |---|---|---|---|---|
-| **T3 · Motor (Hawkes topológico)** | **0,699** | **0,952** | **0,831** | **1,49** |
+| **T3+ · Motor con pérdida de gestión como consecuencia** | **0,758** | **0,962** | **0,865** | **1,35** |
+| T3 · Motor (Hawkes topológico) | 0,699 | 0,952 | 0,831 | 1,49 |
 | Línea base: la más severa, luego la más temprana | 0,624 | 0,851 | 0,755 | 2,41 |
 | T1 · la más cercana al núcleo primero | 0,574 | 0,918 | 0,751 | 1,83 |
 | T0 · por hora de llegada | 0,430 | 0,817 | 0,638 | 3,02 |
 
-La ventaja del motor se reduce a 7,5 puntos de Top-1 (frente a 40 en la v0.2c), aunque sigue reduciendo los equipos que
-revisa el operador (1,5 frente a 2,4). Es una señal para el ajuste en desarrollo antes del congelamiento; la medición
-válida para las hipótesis será con las etiquetas de los expertos. Detalle: [`results/motor_v1/por_fold_sintetico_v03.csv`](results/motor_v1/por_fold_sintetico_v03.csv).
+Con T3 la ventaja se reduce a 7,5 puntos de Top-1 (frente a 40 en la v0.2c), aunque sigue reduciendo los equipos que
+revisa el operador (1,5 frente a 2,4).
+
+La mejora **T3+** se decidió con estos datos de desarrollo antes del congelamiento. Trata las pérdidas de conectividad y
+las alarmas de comunicación del gestor como consecuencia (su puntaje se multiplica por 0,1), y sube el Top-1 a 0,758.
+
+La simulación nunca pone esas alarmas como raíz, así que favorece a T3+. La medición válida es la de la prueba con
+etiquetas de los expertos (sección siguiente). Detalle: [`results/motor_v1/por_fold_sintetico_v03.csv`](results/motor_v1/por_fold_sintetico_v03.csv).
 
 ## Prueba preliminar sobre la reserva (v0.3, 18-dic-2026)
 
@@ -160,8 +166,11 @@ Detalle: [`results/prueba/`](results/prueba/) (métricas, comparaciones y resume
 
 ## Limitaciones y próximos pasos
 
-- La exactitud proviene de una **simulación** que favorece la restricción topológica del motor: es un techo optimista.
-  La métrica de la tesis será la medida con la etiqueta **oro** (NOC), hoy en revisión, y la **plata** (manuales Huawei).
+- Hasta la v0.2c, la exactitud se midió solo en **simulación**, que favorece la restricción topológica del motor: es un
+  techo optimista (Top-1 0,914 en la v0.2c; 0,758 con T3+ en la v0.3).
+  - En la v0.3 la medición válida es la del **etiquetado a ciegas de los expertos** (Anexo E). Reemplazó a las etiquetas
+    oro (planilla del NOC) y plata (manuales Huawei) previstas en el plan.
+  - En la prueba preliminar, el Top-1 de T3+ en datos reales es 0,50.
 - Versiones: `v0.2b` (primera corrida real) → `v0.2c` (estructura de parentesco acíclica, hora del evento,
   particiones por incidentes). En la simulación, el Top-1 pasó de 0,772 a 0,914.
 - v0.3: el piloto de etiquetado (19 paquetes, dos expertos, Anexo E del plan) cerró el protocolo, que se congeló el
