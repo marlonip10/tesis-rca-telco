@@ -179,30 +179,55 @@ def estrato_he3(r):
     return None
 
 
+def cuotas_he3(tamanos, n=60):
+    """Reparto de n sitios entre estratos: igual por estrato; un estrato con menos sitios que su cuota entra completo
+    (censo) y el faltante se reparte en partes iguales entre los demás, empezando por los de más sitios disponibles."""
+    tam = dict(tamanos)
+    cuota = {e: 0 for e in tam}
+    resto = n
+    while resto > 0:
+        abiertos = [e for e in tam if cuota[e] < tam[e]]
+        if not abiertos:
+            break
+        k = max(1, resto // len(abiertos))
+        for e in sorted(abiertos, key=lambda e: (-(tam[e] - cuota[e]), e)):
+            if resto == 0:
+                break
+            x = min(k, tam[e] - cuota[e], resto)
+            cuota[e] += x
+            resto -= x
+    return cuota
+
+
 def planilla_he3(A, ruta, n=60, reserva=5, semilla=SEMILLA):
     a = A.reset_index().rename(columns={A.index.name or "index": "sitio"})
     a["estrato"] = a.apply(estrato_he3, axis=1)
     a = a[a["estrato"].notna() & a["padre"].notna()]
     rng = np.random.default_rng(semilla)
     estratos = sorted(a["estrato"].unique())
-    k = n // len(estratos)
+    cuota = cuotas_he3(a["estrato"].value_counts().to_dict(), n)
     filas = []
     for est in estratos:
         g = a[a["estrato"] == est]
         g = g.iloc[rng.permutation(len(g))]
+        k = cuota[est]
         for i, (_, r) in enumerate(g.head(k + reserva).iterrows()):
             filas.append({"estrato": est, "orden_sorteo": i + 1, "uso": "muestra" if i < k else "reserva",
+                          "sitios_en_estrato": len(g),
                           "sitio": r["sitio"], "padres_segun_grafo": ", ".join(map(str, r.get("padres") or [r["padre"]])),
                           "padre_principal_segun_grafo": r["padre"]})
     m = pd.DataFrame(filas)
     m.insert(0, "dependencia_id", [f"D{x + 1:03d}" for x in range(len(m))])
+    reparto = "; ".join(f"{e}: {cuota[e]} de {int((a['estrato'] == e).sum())}" for e in estratos)
     instr = ["HE3 · Verificación de dependencias (plan v05, Tabla 39). Ejecuta: Paul Yaringaño con un experto del NOC.",
-             f"Muestra: {k} sitios por estrato ({len(estratos)} estratos, {k * len(estratos)} en total), semilla 42. Las filas "
-             "«reserva» se usan en orden solo si el experto no puede confirmar una dependencia del mismo estrato.",
+             f"Muestra: {sum(cuota.values())} sitios estratificados por estructura y tipo de nodo, semilla 42. Reparto "
+             f"(muestra de sitios del estrato): {reparto}. Un estrato con menos sitios que su cuota entra completo y el "
+             "faltante se reparte en partes iguales entre los demás.",
+             "Las filas «reserva» se usan en orden solo si el experto no puede confirmar una dependencia del mismo estrato.",
              "Para cada sitio, el experto indica de qué sitio(s) depende según el NOC y se clasifica: recuperada (coincide con el "
              "grafo), incorrecta (el grafo afirma una dependencia que el NOC niega) o ausente (el NOC confirma una que el grafo no "
              "tiene). Fuente: conocimiento del NOC y la documentación de la red que el experto consulte (se anota en observaciones).",
-             "Umbral: recuperadas / 60 ≥ 95 %. Se informan incorrectas, ausentes y reemplazos.",
+             f"Umbral: recuperadas / {sum(cuota.values())} ≥ 95 %. Se informan incorrectas, ausentes y reemplazos.",
              "Archivo INTERNO con códigos reales de sitio: no se versiona ni se comparte."]
     return escribir_planilla(ruta, instr, [("Dependencias", m, {
         "padres_segun_NOC": None, "confirmada_por_experto": ["Sí", "No"],
