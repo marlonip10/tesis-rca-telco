@@ -66,3 +66,9 @@ Thumbs.db
 reports/prueba/
 !config/verdad_prueba.json
 !results/prueba/resumen_prueba.json
+
+# --- v0.4 (23-dic-2026): registros de congelamiento que SI se versionan; salidas internas que NO ---
+!config/enmienda_v04.json
+!config/prompt_llm_congelado.json
+reports/verificaciones/
+reports/llm/
